@@ -159,7 +159,8 @@ test.each([
 test("la purga no espera a una baja en curso: lo que ella tiene tomado se lo deja", async () => {
   const { solicitud } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
   await escribir(roles, DOBLE_EN_A, solicitud, "000000");
-  await forzar(roles.arranque, "UPDATE aviso_solicitud SET pedida_en = now() - interval '25 hours'",
+  await forzar(roles.arranque, `UPDATE aviso_solicitud SET pedida_en = now() - interval '25 hours',
+      emitida_en = now() - interval '25 hours', vence_en = now() - interval '25 hours' + interval '10 minutes'`,
     "UPDATE aviso_intento SET escrito_en = now() - interval '25 hours'");
   const espero = await cruzar(
     (sostener) => migrador.$transaction(async (tx) => {

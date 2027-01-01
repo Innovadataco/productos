@@ -319,7 +319,8 @@ describe("la purga de lo de más de 24 h", () => {
     await escribir(roles, DOBLE_EN_A, solicitud, "000000");
     await evaluar(roles, A.id);
     await forzar(roles.arranque,
-      "UPDATE aviso_solicitud SET pedida_en = now() - interval '25 hours'",
+      `UPDATE aviso_solicitud SET pedida_en = now() - interval '25 hours', emitida_en = now() - interval '25 hours',
+        vence_en = now() - interval '25 hours' + interval '10 minutes'`,
       "UPDATE aviso_intento SET escrito_en = now() - interval '25 hours'",
       "UPDATE aviso_tope SET en = now() - interval '25 hours'",
       `INSERT INTO aviso_solicitud (id, cliente_id, usuario_id, estado, pedida_en) VALUES

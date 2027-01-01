@@ -496,3 +496,66 @@ test("cada pasada evalúa a lo más 200; lo que sobra no vence y sale en la sigu
   expect(await evaluar(roles, A.id)).toBe(1);
   expect(await destinos(roles, A.id)).toHaveLength(1);
 });
+
+describe("diez códigos por persona en 24 h, sumando sus clientes", () => {
+  const sale = async (quien: Quien, n: number) => (await pedirYEmitir(roles, quien, n)).codigo !== null;
+
+  test("el décimo sale y el undécimo queda en «muchos»", async () => {
+    await emitidas(9, DOBLE_EN_A, 5, "2 hours", 1);
+    expect(await sale(DOBLE_EN_A, 30)).toBe(true);
+    expect(await sale(DOBLE_EN_A, 31)).toBe(false);
+    expect((await estado(roles, DOBLE_EN_A)).solicitud).toMatchObject({ estado: "muchos" });
+  });
+
+  test("repartidos en dos clientes también suman", async () => {
+    await emitidas(5, DOBLE_EN_A, 5, "2 hours", 1);
+    await emitidas(5, DOBLE_EN_B, 5, "3 hours", 20);
+    expect(await sale(DOBLE_EN_A, 30)).toBe(false);
+  });
+
+  test("un señuelo también cuenta", async () => {
+    await emitidas(9, DOBLE_EN_A, 5, "2 hours", 1);
+    await tope(30, "codigo", 5);
+    expect(await sale(DOBLE_EN_A, 30)).toBe(false);
+    expect((await estado(roles, DOBLE_EN_A)).solicitud).toMatchObject({ estado: "enviada" });
+    expect(await sale(DOBLE_EN_A, 31)).toBe(false);
+    expect((await estado(roles, DOBLE_EN_A)).solicitud).toMatchObject({ estado: "muchos" });
+  });
+
+  test("a las 24 h deja de contar", async () => {
+    await emitidas(10, DOBLE_EN_A, 5, "25 hours", 1);
+    expect(await emitirSuelta(await pedir(roles, DOBLE_EN_A, 30))).toBe(true);
+  });
+
+  test("otra persona del mismo cliente sí puede", async () => {
+    await emitidas(10, DOBLE_EN_A, 5, "2 hours", 1);
+    expect(await sale(OTRA_EN_A, 30)).toBe(true);
+  });
+
+  test("apagar no lo reinicia", async () => {
+    await emitidas(10, DOBLE_EN_A, 5, "2 hours", 1);
+    await apagar(roles, DOBLE_EN_A);
+    expect(await sale(DOBLE_EN_A, 30)).toBe(false);
+  });
+
+  test("la purga no borra lo que todavía cuenta: manda la hora en que se emitió", async () => {
+    await forzar(roles.arranque, ...Array.from({ length: 10 }, (_, i) =>
+      `INSERT INTO aviso_solicitud (id, cliente_id, usuario_id, estado, pedida_en, emitida_en, vence_en)
+       VALUES ('${uuid(700 + i)}', '${A.id}', '${DOBLE}', 'anulada', now() - interval '25 hours',
+         now() - interval '23 hours', now() - interval '23 hours' + interval '10 minutes')`));
+    expect(await sale(DOBLE_EN_A, 30)).toBe(false);
+    expect(await contar(roles.arranque, "aviso_solicitud")).toBe(11);
+  });
+});
+
+test("un número confirmado sigue siendo destino aunque se agoten sus códigos y sus fallos", async () => {
+  await confirmar(roles, DOBLE_EN_A, 12);
+  await tope(12, "codigo", 5);
+  await tope(12, "fallo", 15);
+  for (const quien of [DOBLE_EN_A, AJENA_EN_B]) {
+    const { solicitud, codigo } = await pedirYEmitir(roles, quien, 12);
+    expect(codigo).toBeNull();
+    await fallar(quien, solicitud, codigo, 5);
+  }
+  expect(await destinos(roles, A.id)).toMatchObject([{ numero: numeroDePrueba(12) }]);
+});
