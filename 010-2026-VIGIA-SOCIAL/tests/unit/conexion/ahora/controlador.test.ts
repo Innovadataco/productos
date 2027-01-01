@@ -470,6 +470,17 @@ describe("respuestas cruzadas", () => {
     expect(estado()).toEqual({ tipo: "listo", datos: nuevos, respuesta: RESPUESTA });
   });
 
+  test("si contestó por ayer y ya se ve el día nuevo, tampoco se enseña", async () => {
+    abrir(CALMA);
+    control.preguntar(OPCION);
+    pasar(CADA_MS);
+    const deHoy = { ...DATOS_CALMA, horas: [DATOS_CALMA.horas[0]] as const };
+    await cargas.contestar(bien({ tipo: "datos", datos: deHoy }));
+    await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: CALMA });
+
+    expect(estado()).toEqual({ tipo: "error", operacion: "preguntar", pregunta: OPCION, datos: deHoy });
+  });
+
   test("si contestó con un nivel y ya se ve otro, no se enseña: se puede volver a preguntar", async () => {
     abrir(CALMA);
     control.preguntar(OPCION);

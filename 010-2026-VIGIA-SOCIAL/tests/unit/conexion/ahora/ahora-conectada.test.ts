@@ -105,10 +105,8 @@ test("al quitar la respuesta porque cambió el nivel, el foco sigue en lo que di
   servicio.preguntar.mockResolvedValue({ tipo: "bien", respuesta: respuesta!, carga: inicial });
   servicio.cargar.mockResolvedValue({ tipo: "bien", carga: { tipo: "datos", datos: { ...DATOS_CALMA, horas: DATOS_ALERTA.horas } } });
   await hacer(() => boton(DATOS_ALERTA.mensaje.opciones[0]!.texto)!.click());
-  const contestada = contenedor.querySelector<HTMLElement>("[data-respuesta]")!;
-  contestada.tabIndex = -1;
-  contestada.focus();
-  expect(document.activeElement).toBe(contestada);
+  expect(contenedor.querySelector("[data-respuesta]")).not.toBeNull();
+  expect(document.activeElement).toBe(contenedor.querySelector("[data-dice]"));
 
   await hacer(() => alMinuto());
 

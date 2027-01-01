@@ -441,8 +441,12 @@
   outline-offset: 3px;
 }
 
-/* Colores forzados: los puntos estorban, y un borde transparente pasa a verse. */
+/* Colores forzados: los puntos estorban, y un borde transparente pasa a verse. Sin esfera, su sitio es del texto. */
 @media (forced-colors: active) {
+  .hueco {
+    flex-basis: 0;
+  }
+
   .pantalla canvas {
     display: none;
   }

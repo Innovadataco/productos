@@ -370,9 +370,10 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     if (orden < aplicado) {
       if (!actuales) return;
       const datos = alDia(actuales);
-      // Una carga pedida después ya puso datos más nuevos: solo falta la respuesta, si se dio con el nivel que se ve.
-      const mismoNivel = traida.carga.tipo === "datos" && traida.carga.datos.mensaje.nivel === datos.mensaje.nivel;
-      return ponerEstado(mismoNivel ? { tipo: "listo", datos, respuesta: traida.respuesta } : { tipo: "error", operacion: "preguntar", pregunta, datos });
+      // Una carga pedida después ya puso datos más nuevos: solo falta la respuesta, si es del día y del nivel que se ven.
+      const suyos = traida.carga.tipo === "datos" ? traida.carga.datos : undefined;
+      const vale = suyos?.mensaje.nivel === datos.mensaje.nivel && !cambioDeDia(suyos, { tipo: "datos", datos });
+      return ponerEstado(vale ? { tipo: "listo", datos, respuesta: traida.respuesta } : { tipo: "error", operacion: "preguntar", pregunta, datos });
     }
     aplicar(orden, desde, traida.carga);
     ponerEstado(listo(vigente(traida.carga), traida.respuesta));
