@@ -52,7 +52,8 @@ CREATE POLICY aviso_cola_migrador_borra ON aviso_cola FOR DELETE TO vs010_migrad
 CREATE FUNCTION vs010_aviso_pico_anotar(p_nivel text, p_calma_min integer, p_cierre_min integer) RETURNS text
   LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
-  -- Solo espera filas de su cliente, y poco: el que no alcance se reintenta al minuto sin frenar a los demás.
+  -- Solo espera filas de su cliente: cada espera, como mucho 3 s, y pueden sumar hasta los 5 s de la transacción.
+  -- El que no alcance se reintenta al minuto sin frenar a los demás.
   SET lock_timeout = '3s'
   AS $$
 DECLARE
@@ -119,7 +120,8 @@ REVOKE ALL ON FUNCTION vs010_aviso_pico_anotar(text, integer, integer) FROM PUBL
 CREATE FUNCTION vs010_aviso_cola_purgar() RETURNS integer
   LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
-  -- Solo espera filas de su cliente, y poco: el que no alcance se reintenta al minuto sin frenar a los demás.
+  -- Solo espera filas de su cliente: cada espera, como mucho 3 s, y pueden sumar hasta los 5 s de la transacción.
+  -- El que no alcance se reintenta al minuto sin frenar a los demás.
   SET lock_timeout = '3s'
   AS $$
 DECLARE
