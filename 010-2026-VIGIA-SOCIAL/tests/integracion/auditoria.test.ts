@@ -5,11 +5,12 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { bajaEnTransaccion } from "@/comandos/baja";
-import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import type { Transaccion } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
 import { conectar } from "./apoyo/conexiones";
 import { problemasDeInmutabilidad } from "./apoyo/inmutabilidad";
 import { vaciarBase } from "./apoyo/limpieza";
+import { altaDeLlaves, clientesVistos, CON_AUDITORIA } from "./apoyo/permisos";
 import { fijar, huellaAlAzar, sembrarSesion, validar } from "./apoyo/sesiones";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 import { conCliente } from "./apoyo/web";
@@ -46,6 +47,7 @@ beforeEach(async () => {
     `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE_A}', '${MIEMBRO_DE_A}', 'ejecutivo'),
        ('${CLIENTE_B}', '${MIEMBRO_DE_B}', 'ejecutivo'), ('${CLIENTE_A}', '${DE_BAJA}', 'ejecutivo')`,
     `INSERT INTO administrador_idc (usuario_id) VALUES ('${ADMIN}')`,
+    altaDeLlaves(CLIENTE_A, CLIENTE_B),
   ]) {
     await migrador.$executeRawUnsafe(sentencia);
   }
@@ -63,7 +65,6 @@ const huellas = () =>
 const alta = (cliente: string, accion = "ALTA_USUARIO"): string =>
   `INSERT INTO auditoria (cliente_id, accion) VALUES ('${cliente}', '${accion}')`;
 
-/** Lo que la app sí puede escribir: su acción, firmada por el usuario activo. */
 const FIRMA_DE_FIJAR = "public.vs010_sesion_fijar_cliente(bytea, bytea, uuid)";
 
 const definicionDe = async (funcion: string): Promise<string> => {
@@ -79,6 +80,7 @@ async function entrar(cliente: string, usuario: string, db: PrismaClient = app):
   return fijar(db, huella, huellaAlAzar(), cliente);
 }
 
+/** Lo que la política dejaría escribir a la app: su acción, firmada por el usuario activo. */
 const cambioDeLaApp = (cliente: string): string =>
   `INSERT INTO auditoria (cliente_id, actor_id, accion) VALUES ('${cliente}', '${MIEMBRO_DE_A}', 'CAMBIO_PARAMETRO')`;
 
@@ -167,12 +169,7 @@ describe("entrada a un cliente", () => {
 
 describe("un cliente dado de baja", () => {
   /** La baja de verdad, con el comando: necesita que el cliente tenga una llave que destruir. */
-  const darDeBaja = async (cliente: string): Promise<void> => {
-    await migrador.$executeRawUnsafe(
-      `INSERT INTO llave_cliente (cliente_id, version, sobre, kid_maestra) VALUES ('${cliente}', 1, '{}', 'v1')`,
-    );
-    await conMigrador((tx) => bajaEnTransaccion(tx, cliente));
-  };
+  const darDeBaja = (cliente: string) => conMigrador((tx) => bajaEnTransaccion(tx, cliente));
 
   test.each([
     ["un miembro", MIEMBRO_DE_A],
@@ -249,7 +246,8 @@ describe("quién entra lo dice la sesión, no el usuario activo que fije la app"
 });
 
 /**
- * Cada rol firma solo lo suyo. Devuelve lo que no cuadra: algo ajeno que entra, o lo propio que no entra. Corre en una
+ * Ni la web ni el agente tienen permiso sobre la auditoría. Si alguien se lo devolviera, su política solo les dejaría
+ * firmar lo suyo. Devuelve lo que no cuadra: algo ajeno que entra, o lo propio que no entra. Corre en una
  * transacción del superusuario.
  */
 async function problemasDeFirma(tx: Transaccion): Promise<string[]> {
@@ -285,8 +283,9 @@ async function problemasDeFirma(tx: Transaccion): Promise<string[]> {
   return problemas;
 }
 
-describe("cada rol audita solo lo suyo", () => {
-  const revisar = (mutaciones: string[]) => sinDejarRastro(arranque, mutaciones, problemasDeFirma);
+describe("aun con el permiso devuelto, cada rol audita solo lo suyo", () => {
+  const revisar = (mutaciones: string[]) =>
+    sinDejarRastro(arranque, [...CON_AUDITORIA, ...mutaciones], problemasDeFirma);
 
   /** La política de alta de la app, con la condición que se le pida. */
   const politicaDeLaApp = (condicion: string): string[] => [
@@ -323,7 +322,7 @@ async function problemasDeHuella(entrada: Entrada): Promise<string[]> {
   let filas = 0;
   await expect(
     entrada(async (tx) => {
-      filas = (await tx.cliente.findMany()).length;
+      filas = (await clientesVistos(tx)).length;
       throw fallo;
     }),
   ).rejects.toBe(fallo);
@@ -363,54 +362,36 @@ describe("C2: la huella sobrevive al ROLLBACK", () => {
 });
 
 describe("auditoría por inquilino", () => {
-  test("la app lee y escribe solo la de su cliente", async () => {
-    await migrador.$executeRawUnsafe(alta(CLIENTE_A));
-    await migrador.$executeRawUnsafe(alta(CLIENTE_B));
-    await conCliente(
-      CLIENTE_A,
-      MIEMBRO_DE_A,
-      async (tx) => {
-        expect((await tx.auditoria.findMany()).map((h) => h.clienteId)).toEqual([CLIENTE_A]);
-        expect((await intentar(tx, cambioDeLaApp(CLIENTE_B))).error).toMatch(/row-level security/);
-        const creada = await tx.auditoria.create({
-          data: { clienteId: CLIENTE_A, actorId: MIEMBRO_DE_A, accion: "CAMBIO_PARAMETRO", detalle: { nota: "inventada" } },
-        });
-        expect(creada.en).toBeInstanceOf(Date);
-      },
-      app,
-    );
-    expect(await huellas()).toHaveLength(3);
+  const comoRol = <T>(rol: "vs010_app" | "vs010_agente", permisos: readonly string[], fn: (tx: Transaccion) => Promise<T>) =>
+    sinDejarRastro(arranque, [alta(CLIENTE_A), alta(CLIENTE_B), ...permisos], async (tx) => {
+      await pasarARol(tx, rol, { cliente: CLIENTE_A, usuario: rol === "vs010_app" ? MIEMBRO_DE_A : "" });
+      return fn(tx);
+    });
+
+  test.each([
+    ["vs010_app", cambioDeLaApp(CLIENTE_A)],
+    ["vs010_agente", alta(CLIENTE_A, "LECTURA_EJECUTADA")],
+  ] as const)("%s no la lee ni la escribe, ni siquiera la de su cliente", async (rol, suya) => {
+    await comoRol(rol, [], async (tx) => {
+      for (const sentencia of ["SELECT accion FROM auditoria", suya]) {
+        expect((await intentar(tx, sentencia)).error).toMatch(/permission denied for table auditoria/);
+      }
+    });
   });
 
-  test("el agente escribe la de su cliente, no la de otro, y no lee", async () => {
-    await conClienteDeAgente(
-      CLIENTE_A,
-      async (tx) => {
-        expect((await intentar(tx, alta(CLIENTE_A, "LECTURA_EJECUTADA"))).filas).toBe(1);
-        expect((await intentar(tx, alta(CLIENTE_B, "LECTURA_EJECUTADA"))).error).toMatch(/row-level security/);
-        expect((await intentar(tx, "SELECT * FROM auditoria")).error).toMatch(/permission denied/);
-        await tx.auditoria.createMany({ data: { clienteId: CLIENTE_A, accion: "LECTURA_EJECUTADA" } });
-      },
-      agente,
-    );
-    expect(await huellas()).toHaveLength(1);
+  test("aun con el permiso devuelto, la app lee y escribe solo la de su cliente", async () => {
+    await comoRol("vs010_app", CON_AUDITORIA, async (tx) => {
+      expect((await tx.auditoria.findMany()).map((h) => h.clienteId)).toEqual([CLIENTE_A]);
+      expect((await intentar(tx, cambioDeLaApp(CLIENTE_A))).filas).toBe(1);
+      expect((await intentar(tx, cambioDeLaApp(CLIENTE_B))).error).toMatch(/row-level security/);
+    });
   });
 
-  /** Lo que pasa al intentar poner la columna que solo pone la base. */
-  async function ponerLoDeLaBase(tx: Transaccion): Promise<void> {
-    for (const columna of ["en", "id"]) {
-      const valor = columna === "en" ? "now()" : "gen_random_uuid()";
-      const sentencia = `INSERT INTO auditoria (cliente_id, accion, ${columna}) VALUES ('${CLIENTE_A}', 'ALTA_USUARIO', ${valor})`;
-      expect((await intentar(tx, sentencia)).error).toMatch(/permission denied/);
-    }
-  }
-
-  test("vs010_app no pone la hora ni el id: los pone la base", async () => {
-    await conCliente(CLIENTE_A, MIEMBRO_DE_A, ponerLoDeLaBase, app);
-  });
-
-  test("vs010_agente no pone la hora ni el id: los pone la base", async () => {
-    await conClienteDeAgente(CLIENTE_A, ponerLoDeLaBase, agente);
+  test("aun con el permiso devuelto, el agente escribe solo la de su cliente", async () => {
+    await comoRol("vs010_agente", CON_AUDITORIA, async (tx) => {
+      expect((await intentar(tx, alta(CLIENTE_A, "LECTURA_EJECUTADA"))).filas).toBe(1);
+      expect((await intentar(tx, alta(CLIENTE_B, "LECTURA_EJECUTADA"))).error).toMatch(/row-level security/);
+    });
   });
 
   test("la acción sale de una lista cerrada y un cliente con huella no se borra", async () => {
@@ -451,7 +432,7 @@ describe("auditoría inmutable", () => {
   });
 
   test("mutación GRANT UPDATE a la app: ya no la frena el permiso", async () => {
-    expect(await revisar(["GRANT UPDATE ON auditoria TO vs010_app"])).toEqual([
+    expect(await revisar(["GRANT SELECT, UPDATE ON auditoria TO vs010_app"])).toEqual([
       "vs010_app: UPDATE en auditoria no lo frena lo esperado",
     ]);
   });

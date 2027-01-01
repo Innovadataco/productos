@@ -5,7 +5,7 @@ import { destinosDe } from "@/agente/aviso-destino/destinos";
 import { pedirCodigo, ponerHorario } from "@/avisos/web";
 import { purgarAvisos } from "@/db/con-cliente";
 import {
-  A, ADMIN, AJENA, apagar, B, cerrar, comoAgente, comoPersona, conectarRoles, confirmar, consultar, contar, contexto,
+  A, ADMIN, AJENA, apagar, B, comoAgente, comoPersona, conectarRoles, confirmar, consultar, contar, contexto,
   cruzar, despedidas, destinos, DOBLE, DOBLE_EN_A, emitir, escribir, estado, evaluar, forzar, llavero, OTRA, pedir,
   pedirYEmitir, type Quien, type Roles, sembrarAvisos, soltarRoles, uuid, vaciarAvisos,
 } from "./apoyo/avisos";
@@ -304,12 +304,10 @@ describe("el último mensaje al número anterior", () => {
     expect(await contar(roles.arranque, "aviso_despedida")).toBe(2);
   }
 
-  test("un número en dos clientes: una sola entrega, la más antigua, y cerrarla borra las dos", async () => {
+  test("un número en dos clientes: una sola entrega, la más antigua", async () => {
     await enDosClientes();
-    const [primera] = await despedidas(roles, A.id);
-    expect(await despedidas(roles, B.id)).toEqual([]);
-    await cerrar(roles, A.id, primera!.id);
-    expect(await contar(roles.arranque, "aviso_despedida")).toBe(0);
+    expect(await despedidos(A.id)).toEqual([numeroDePrueba(12)]);
+    expect(await despedidos(B.id)).toEqual([]);
   });
 
   test("si la más antigua es de alguien que ya no está, se entrega la siguiente", async () => {
@@ -321,15 +319,6 @@ describe("el último mensaje al número anterior", () => {
     } finally {
       await forzar(roles.arranque, `UPDATE usuario SET estado = 'activo' WHERE id = '${OTRA}'`);
     }
-  });
-
-  test("cerrar con un id de otro cliente o inventado no hace nada y responde igual", async () => {
-    await confirmar(roles, DOBLE_EN_A, 12);
-    await apagar(roles, DOBLE_EN_A);
-    const [una] = await despedidas(roles, A.id);
-    expect(await cerrar(roles, B.id, una!.id)).toBeUndefined();
-    expect(await cerrar(roles, A.id, uuid(9))).toBeUndefined();
-    expect(await contar(roles.arranque, "aviso_despedida")).toBe(1);
   });
 
   test("vencida no se entrega aunque nadie la haya purgado; la purga la borra, sea de quien sea", async () => {

@@ -7,6 +7,8 @@ import {
   vaciarAvisos,
 } from "./apoyo/avisos";
 import { conectar } from "./apoyo/conexiones";
+import { CON_AUDITORIA } from "./apoyo/permisos";
+import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 
 const DOBLE_EN_B: Quien = { cliente: B.id, usuario: DOBLE };
 const OTRA_EN_A: Quien = { cliente: A.id, usuario: OTRA };
@@ -87,16 +89,17 @@ test("cada confirmación queda solo en su cliente; la de la cuenta mira si allí
   expect((await deLaCuenta()).map((f) => f.accion)).toEqual(["AVISOS_ENCENDIDOS", "AVISOS_ENCENDIDOS"]);
 });
 
-test.each(["AVISOS_APAGADOS", "AVISO_CONFIRMADO", "AVISO_HORARIO_CAMBIADO"])("ni la web ni el agente pueden escribir %s", async (accion) => {
-  await expect(comoPersona(roles, DOBLE_EN_A, (tx) => tx.$executeRawUnsafe(
-    `INSERT INTO auditoria (cliente_id, actor_id, accion) VALUES ('${A.id}', '${DOBLE}', '${accion}')`)))
-    .rejects.toThrow(/row-level security/);
-  for (const actor of ["NULL", `'${DOBLE}'`]) {
-    await expect(comoAgente(roles, A.id, (tx) => tx.$executeRawUnsafe(
-      `INSERT INTO auditoria (cliente_id, actor_id, accion) VALUES ('${A.id}', ${actor}, '${accion}')`)))
-      .rejects.toThrow(/row-level security/);
-  }
-  expect(await filas()).toEqual([]);
+test.each(["AVISOS_APAGADOS", "AVISO_CONFIRMADO", "AVISO_HORARIO_CAMBIADO"])("ni con el permiso devuelto podrían la web o el agente escribir %s", async (accion) => {
+  const linea = (actor: string) =>
+    `INSERT INTO auditoria (cliente_id, actor_id, accion) VALUES ('${A.id}', ${actor}, '${accion}')`;
+  await sinDejarRastro(roles.arranque, [...CON_AUDITORIA], async (tx) => {
+    await pasarARol(tx, "vs010_app", { cliente: A.id, usuario: DOBLE });
+    expect((await intentar(tx, linea(`'${DOBLE}'`))).error).toMatch(/row-level security/);
+    await pasarARol(tx, "vs010_agente", { cliente: A.id });
+    for (const actor of ["NULL", `'${DOBLE}'`]) {
+      expect((await intentar(tx, linea(actor))).error).toMatch(/row-level security/);
+    }
+  });
 });
 
 const sinRastro = async () => {

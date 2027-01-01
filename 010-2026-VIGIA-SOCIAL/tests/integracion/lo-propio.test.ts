@@ -47,8 +47,8 @@ type Propio = { filas: string[]; relaciones: string[] };
 /** Lo que la app ve en `usuario` y `usuario_cliente` con el usuario (y, si se da, el cliente) que tenga fijado. */
 async function leer(tx: Prisma.TransactionClient): Promise<Propio> {
   return {
-    filas: (await tx.usuario.findMany()).map((u) => u.id),
-    relaciones: (await tx.usuarioCliente.findMany()).map((r) => r.usuarioId).sort(),
+    filas: (await tx.usuario.findMany({ select: { id: true } })).map((u) => u.id),
+    relaciones: (await tx.usuarioCliente.findMany({ select: { usuarioId: true } })).map((r) => r.usuarioId).sort(),
   };
 }
 

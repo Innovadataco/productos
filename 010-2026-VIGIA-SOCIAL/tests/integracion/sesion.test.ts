@@ -10,6 +10,7 @@ import { abrirPase } from "./apoyo/web";
 import { sembrarLlave } from "./apoyo/acceso";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
+import { altaDeCuenta, altaDeLlaves, clientesVistos } from "./apoyo/permisos";
 import {
   abrir,
   cerrar,
@@ -54,6 +55,7 @@ beforeEach(async () => {
     `INSERT INTO usuario (id, correo, estado) VALUES ('${DE_BAJA}', 'baja@ejemplo.example', 'baja')`,
     `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE}', '${USUARIO}', 'ejecutivo')`,
     `INSERT INTO administrador_idc (usuario_id) VALUES ('${ADMIN}')`,
+    altaDeLlaves(CLIENTE),
   ]) {
     await migrador.$executeRawUnsafe(sentencia);
   }
@@ -284,9 +286,9 @@ describe("una transacción abierta antes de la baja", () => {
       app.$transaction(
         async (tx) => {
           await tx.$executeRaw`SELECT set_config('app.sesion', ${pase}::text, true)`;
-          expect(await tx.cliente.count()).toBe(1);
+          expect(await clientesVistos(tx)).toEqual([CLIENTE]);
           await darDeBaja();
-          return tx.auditoria.createMany({ data: { clienteId: CLIENTE, actorId: USUARIO, accion: "CAMBIO_PARAMETRO" } });
+          return tx.$executeRawUnsafe(altaDeCuenta(CLIENTE));
         },
         { isolationLevel },
       ),

@@ -50,8 +50,3 @@ export async function despedidasDe(
   }
   return { despedidas: abiertas, sinLlave: false };
 }
-
-/** Enviado: el número se borra en todos los clientes. */
-export async function cerrarDespedida(tx: Transaccion, id: string): Promise<void> {
-  await tx.$executeRaw`SELECT public.vs010_aviso_despedida_cerrar(${id}::uuid)`;
-}

@@ -83,8 +83,8 @@ El pase es `sha256("vs010|pase|" || huella)`: no es el token ni la huella, y no 
 |---|---|---|
 | Superusuario de arranque (`vigia_dev` en local, `vigia_ci` en el CI) | Crear la base y los roles | Todo. Salta la seguridad por fila: la app, el agente, la sesión y los comandos nunca se conectan con él |
 | `vs010_migrador` | Dueño de la base y de las tablas: migraciones, privilegios, altas, bajas y funciones de sesión | Lo que sus políticas permiten; con `FORCE` también queda filtrado. En `cliente` y `llave_cliente` solo actualiza las columnas de la baja, y en `usuario`, solo `estado` |
-| `vs010_app` | La web | Lee el gasto de X (ver «Gasto de X») y el resultado del análisis (ver «Análisis de menciones»). `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya, si está activa) y `usuario_cliente` (las del cliente activo y las propias), **sin `INSERT`: la app no inscribe a nadie**. En el cliente activo: `SELECT` e `INSERT` en `auditoria`, y `SELECT` en `parametro` (**la web no escribe parámetros**, 0057) y en `llave_cliente`. De `publicacion`, solo `id`, `cliente_id`, `origen`, `autor_x_id`, `creada_en`, `leida_en` y `vence_en`: **no el texto cifrado ni los ids de X**. `vs010_sesion_validar()`, `vs010_sesion_mirar()`, `vs010_sesion_fijar_cliente()`, `vs010_sesion_cerrar()` y `vs010_sesion_clientes()`. **No abre sesiones:** no tiene `EXECUTE` de `vs010_sesion_abrir` ni nada sobre `sesion` ni `auditoria_cuenta`. Nada en `administrador_idc`; `UPDATE` solo de algunas columnas de `x_autorizacion` (la conexión con X) y del horario de `aviso_destino`; `DELETE` solo en `x_intento`. Avisos, ver la tabla de permisos en «Avisos» |
-| `vs010_agente` | El agente | Lleva el gasto de X y el estado de su lectura (ver «Gasto de X»), y la cola de análisis (ver «Análisis de menciones»). `vs010_clientes_activos()`, que devuelve los ids de los clientes activos. En el cliente activo: `INSERT` en `auditoria` (solo sus acciones) y `SELECT` en `parametro` y `llave_cliente`. Las funciones de avisos (ver «Avisos»), sin ninguna de sus tablas; `vs010_aviso_purgar()` es la única de avisos sin cliente activo. Nada en `cliente`, `usuario`, `usuario_cliente`, `sesion` ni `auditoria_cuenta` |
+| `vs010_app` | La web | Lee el gasto de X (ver «Gasto de X») y el resultado del análisis (ver «Análisis de menciones»). **Lee solo las columnas que usa**; la lista cerrada, tabla por tabla, está en `tests/integracion/web-lee-lo-justo.test.ts`. Nada en `cliente` (la lista para elegir sale de `vs010_sesion_clientes()`) ni en `auditoria`. De `usuario` (la suya, si está activa), `id` y `estado`, **sin el correo**; de `usuario_cliente` (las del cliente activo y las propias), los dos ids, **sin `INSERT`: la app no inscribe a nadie**. Esas dos no las lee ningún archivo: las miran las políticas. De `parametro`, sin autor, motivo ni fecha, y **no los escribe** (0057). De `publicacion`, **ni el texto cifrado ni los ids de X**. `vs010_sesion_validar()`, `vs010_sesion_mirar()`, `vs010_sesion_fijar_cliente()`, `vs010_sesion_cerrar()` y `vs010_sesion_clientes()`. **No abre sesiones:** no tiene `EXECUTE` de `vs010_sesion_abrir` ni nada sobre `sesion` ni `auditoria_cuenta`. Nada en `administrador_idc`; `UPDATE` solo de algunas columnas de `x_autorizacion` (la conexión con X) y del horario de `aviso_destino`; `DELETE` solo en `x_intento`. Avisos, ver la tabla de permisos en «Avisos» |
+| `vs010_agente` | El agente | Lleva el gasto de X y el estado de su lectura (ver «Gasto de X»), y la cola de análisis (ver «Análisis de menciones»). `vs010_clientes_activos()`, que devuelve los ids de los clientes activos. En el cliente activo: `SELECT` en `parametro` y `llave_cliente`. Las funciones de avisos (ver «Avisos»), sin ninguna de sus tablas; `vs010_aviso_purgar()` es la única de avisos sin cliente activo. Nada en `cliente`, `usuario`, `usuario_cliente`, `sesion`, `auditoria` ni `auditoria_cuenta` |
 | `vs010_ingreso` | Registrar el equipo y entrar (`VIGIA_URL_INGRESO`) | `USAGE` en `public` y `EXECUTE` de `vs010_enlace_mirar()`, `vs010_registro_completar()`, `vs010_llave_leer()`, `vs010_entrada_completar()`, `vs010_intento_anotar()` y `vs010_cuenta_purgar()`. Ninguna tabla ni otra función |
 
 - **Las conexiones de la web y del ingreso no reutilizan sentencias preparadas:** `LIMITES_DE_CONEXION` (`src/db/prisma.ts`) les pone `pgbouncer=true`, y manda sobre la URL. No usamos PgBouncer: es para que ninguna sentencia preparada pase de una persona a otra en una conexión reutilizada. Sin él, un SQL metido reemplaza las que quedaron: por la web ve el pase y la huella de quien use después la conexión; por el ingreso le abre la sesión con un token ajeno o le deja una llave ajena en la cuenta (`tests/integracion/conexion-reutilizada.test.ts` y `conexion-reutilizada-ingreso.test.ts`). Con él, sigue sin cubrirse quien mete SQL por la conexión de ingreso y trae la credencial de una llave o un enlace de registro vivo, y el proceso web tomado.
@@ -105,10 +105,10 @@ El pase es `sha256("vs010|pase|" || huella)`: no es el token ni la huella, y no 
 - **El correo es solo ASCII imprimible**, sin espacios en medio, con exactamente una `@` y hasta 254 caracteres. Lo normaliza una sola función, `normalizarCorreo` (`src/validacion/correo.ts`): quita solo los espacios ASCII de los extremos, exige la forma **antes** de pasar a minúsculas (en JavaScript, el signo Kelvin en minúscula se vuelve una «k» normal) y luego baja a minúsculas. El CHECK `usuario_correo_forma` repite la misma expresión con `COLLATE "C"`, y `tests/integracion/restricciones.test.ts` exige que coincidan.
 
 ### Auditoría y entrada del administrador de IDC
-- `auditoria` es **de solo inserción**: la app y el agente no tienen `UPDATE`, `DELETE` ni `TRUNCATE`, y dos disparadores por sentencia los rechazan también al dueño y al superusuario. El dueño puede quitar el disparador (y el superusuario apagarlo en su sesión): quitarlo solo por una migración revisada. La prueba de catálogo exige que estén presentes y habilitados.
-- La hora (`en`) y el id los pone la base. Las acciones son una lista cerrada, y cada rol tiene las suyas (políticas de alta): la app, `CAMBIO_PARAMETRO`; el agente, `LECTURA_EJECUTADA`; `ENTRADA_ADMIN`, `ALTA_CLIENTE`, `ALTA_USUARIO`, `ALTA_ADMIN` y `BAJA_CLIENTE` las escriben el migrador y `vs010_sesion_fijar_cliente()`. Una nueva va por migración, con su rol. Todavía ningún código escribe `CAMBIO_PARAMETRO` ni `LECTURA_EJECUTADA`. Desde el agente se escribe con `createMany` (no tiene `SELECT`, así que `create` falla).
+- `auditoria` es **de solo inserción**, y **la web y el agente no la leen ni la escriben**: una web comprometida no inventa registros directamente, aunque lo que haga con sus funciones y tablas sí queda anotado a nombre de la persona de la sesión. Dos disparadores por sentencia rechazan `UPDATE`, `DELETE` y `TRUNCATE` también al dueño y al superusuario. El dueño puede quitar el disparador (y el superusuario apagarlo en su sesión): quitarlo solo por una migración revisada. La prueba de catálogo exige que estén presentes y habilitados.
+- La hora (`en`) y el id los pone la base. Las acciones son una lista cerrada. `ENTRADA_ADMIN`, `ALTA_CLIENTE`, `ALTA_USUARIO`, `ALTA_ADMIN` y `BAJA_CLIENTE` las escriben el migrador y `vs010_sesion_fijar_cliente()`. Una nueva va por migración. Las políticas de alta de la app (`CAMBIO_PARAMETRO`, con su usuario) y del agente (`LECTURA_EJECUTADA`, sin actor) siguen en la base sin permiso que las use: son la segunda barrera si alguien se lo devuelve, y así se prueban. Ningún código escribe esas dos acciones.
 - `auditoria_cuenta` (de la sesión) también es de solo inserción, con sus dos disparadores. Sus acciones son las de la sesión (`SESION_ABIERTA`, `SESION_CERRADA` y `SESIONES_CERRADAS_POR_BAJA`), las de avisos (`AVISO_CARGADO`, `AVISOS_ENCENDIDOS`, `AVISO_NUMERO_CAMBIADO`, `AVISO_CONFIRMADO` y `AVISOS_APAGADOS`) y las de la cuenta (`ALTA_ADMIN`, `ENLACE_CREADO`, `ENLACE_CERRADO_POR_ADMIN`, `LLAVE_REGISTRADA`, `LLAVES_REVOCADAS`, `USUARIO_BAJA`, `PURGA`, `SESIONES_CERRADAS_POR_REVOCACION` y `SESIONES_CERRADAS_POR_ADMIN`), con `actor_id`, `llave_id` y `enlace_id` cuando aplican; `sesion_id` no tiene llave foránea, para que una purga no toque la auditoría.
-- La app firma solo con el usuario de su sesión (el del pase; sin pase no puede escribir) y el agente, sin actor. Lo que corta un comando queda sin persona, porque solo la web firma.
+- Lo que anotan las funciones y los disparadores por un cambio de la web va firmado con el usuario de su sesión (el del pase); lo del agente, sin actor. Lo que corta un comando queda sin persona, porque solo la web firma.
 - **ENTRADA_ADMIN** lo deja `vs010_sesion_fijar_cliente()` **cada vez que un administrador de IDC elige un cliente**, sea o no miembro, en la misma transacción que la rotación de la huella: si se deshace una, se deshace la otra. Ya no hay un camino aparte (`vs010_entrar_cliente()` y `entrarCliente` se retiran).
 
 ## Sesión
@@ -254,7 +254,7 @@ Lo guardado que la aplicación no acepta (anterior a la 0057, o temas con una pa
 
 | Tabla | Qué guarda | Agente | Web |
 |---|---|---|---|
-| `gasto_ciclo` | El total, el previo y el tope de lo propio de cada ciclo de cobro | Lee, inserta y cambia el total y (solo hacia abajo) el tope propio; **no escribe `previo_micro`** (lo pone un disparador) | Lee |
+| `gasto_ciclo` | El total, el previo y el tope de lo propio de cada ciclo de cobro | Lee, inserta y cambia el total y (solo hacia abajo) el tope propio; **no escribe `previo_micro`** (lo pone un disparador) | Lee, menos `actualizado_en` |
 | `gasto_reserva` | Cada intento: peor caso, si es de lo propio, estado y costo. Lo cerrado no cambia | Lee, inserta y cierra | Lee todo menos `id`, `abierta_en` y `cerrada_en` |
 | `x_estado` | Pausa y freno de la lectura | Lee, inserta y cambia | Lee |
 
@@ -332,10 +332,10 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Lo ll
 | `publicacion` | Menciones y publicaciones propias, con el texto cifrado | Lee, inserta y borra solo menciones vencidas | Lee lo vigente, sin el texto cifrado ni los ids de X |
 | `publicacion_tercero` | Ids ajenos de una propia, con plazo (30 días como mucho) | Lee, inserta y borra lo vencido | Nada |
 | `publicacion_huella` | Lo ya leído u olvidado | Lee, inserta y borra lo vencido | Nada |
-| `publicacion_cifras` | Una fila por cada vez que se tomaron | Lee e inserta | Lee las de lo que ve |
-| `cuenta_seguidores` | Una cifra por día | Lee e inserta | Lee |
-| `lectura_cliente` | Turno, relecturas, pausa de lo propio y espera de los extras | Lee, inserta y cambia | Lee todo menos el turno |
-| `lectura_fuente` | Por dónde va cada fuente, avisos y conteos | Lee, inserta y cambia | Lee sin `cursor`, `marca`, `desde_id` ni `candidata` |
+| `publicacion_cifras` | Una fila por cada vez que se tomaron | Lee e inserta | Nada |
+| `cuenta_seguidores` | Una cifra por día | Lee e inserta | Nada |
+| `lectura_cliente` | Turno, relecturas, pausa de lo propio y espera de los extras | Lee, inserta y cambia | Nada |
+| `lectura_fuente` | Por dónde va cada fuente, avisos y conteos | Lee, inserta y cambia | Lee `fuente`, `marca_en`, `por_pagina`, `posible_hueco` y `dudoso_hasta`: ni el cursor ni ids |
 
 - `vs010_olvidar_publicacion` (agente) borra una publicación y deja su huella. `vs010_borrar_lo_leido` (solo el migrador, sin comando todavía) borra lo leído de un cliente y, desde la 0050, su análisis. La baja borra todo, huellas incluidas, o no se confirma. Las tres toman el mismo bloqueo que guardar una página.
 
@@ -397,7 +397,7 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 |---|---|---|---|
 | `analisis_mencion` | La cola y su resultado. La base rechaza una etiqueta en lo no clasificado | Lee, inserta, cambia y borra | Lee el resultado de lo no vencido; sin turnos, fallos ni modelo |
 | `analisis_total_dia` | Cuántas por día y etiqueta | Lee, inserta y suma | Nada |
-| `persona_vigilada` | Nombres y cuentas adicionales, cifrados. Valen solo para la cuenta de X con que se cargaron | Lee | Solo si existe, su versión y su cuenta |
+| `persona_vigilada` | Nombres y cuentas adicionales, cifrados. Valen solo para la cuenta de X con que se cargaron | Lee | Solo si existe y su cuenta |
 
 - Olvidar una publicación (`vs010_olvidar_publicacion`) borra su análisis en la misma transacción: no queda ni suma.
 - Toda escritura de la cola y de los totales toma el candado `vs010:analisis:<cliente>`. Quien ya tiene `vs010:lectura` puede pedirlo; nunca al revés.
@@ -556,7 +556,7 @@ Migraciones 0054, 0058 y 0060. Guarda el número de cada persona por cliente y c
 | `aviso_destino` | `SELECT` (`cliente_id`, `usuario_id`, `ultimos`, `confirmado_en`, `horario_desde`, `horario_hasta`) y `UPDATE` del horario |
 | `aviso_despedida`, `aviso_tope`, `aviso_candado`, `aviso_encendido`, `aviso_envio`, `aviso_mensaje` | Nada |
 
-La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente, ninguna tabla y ocho funciones: `vs010_aviso_por_atender()`, `vs010_aviso_emitir()`, `vs010_aviso_evaluar()`, `vs010_aviso_destinos()`, `vs010_aviso_despedidas()`, `vs010_aviso_despedida_cerrar()`, `vs010_aviso_despedida_no_abre()` y `vs010_aviso_purgar()`, más las de «Avisos: enviar».
+La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente, ninguna tabla y siete funciones: `vs010_aviso_por_atender()`, `vs010_aviso_emitir()`, `vs010_aviso_evaluar()`, `vs010_aviso_destinos()`, `vs010_aviso_despedidas()`, `vs010_aviso_despedida_no_abre()` y `vs010_aviso_purgar()`, más las de «Avisos: enviar». `vs010_aviso_despedida_cerrar()` sigue en la base, pero ningún rol de servicio la ejecuta: borraba una despedida sin haberla enviado, y desde la 0060 la cierra el resultado del envío.
 
 **Límites:**
 - Una web comprometida puede apagar avisos o desviarlos a un teléfono que controle, **solo los de la persona de una sesión en uso**: con SQL metido, la de esa sesión; con el proceso tomado, cada persona cuya sesión vea.
@@ -661,12 +661,14 @@ Con la 0058: **web y agente detenidos** (rehace la lista de acciones de `auditor
 
 **Reversa de la 0059**, este orden; al revés, la web anterior no ve nada:
 1. Una migración nueva que restaure `vs010_cliente_actual()` (el cuerpo de la 0010) y `vs010_usuario_actual()` (el de la 0002, sin `SECURITY DEFINER` ni `search_path` propio) y quite el índice `sesion_pase_key` y la función `vs010_sesion_del_pase()`. Quitar el índice frena también las lecturas de `sesion`: lleva el mismo tope de espera de 3 s de la 0059.
-2. El `prisma/privilegios.sql` del commit justo anterior a la 0059, que ya trae la 0058. **No el de la última versión desplegada:** si es de antes de la 0058, deja al agente sin permiso para purgar avisos ni marcar despedidas. Con la 0060 puesta tampoco sirve ese: le quita las funciones de «enviar». Se aplica el vigente, devolviéndole a la web el `SELECT` de toda `publicacion`, y se le vuelve a dar cada vez que se apliquen los privilegios mientras dure la reversa.
+2. El `prisma/privilegios.sql` del commit justo anterior a la 0059, que ya trae la 0058. **No el de la última versión desplegada:** si es de antes de la 0058, deja al agente sin permiso para purgar avisos ni marcar despedidas. Con la 0060 puesta tampoco sirve ese: le quita las funciones de «enviar». Se aplica el vigente, con los permisos de tabla que la web tenía en ese commit (toda `publicacion` y lo que después se le quitó por no usarlo), y se le vuelven a dar cada vez que se apliquen los privilegios mientras dure la reversa.
 3. La web de ese mismo commit.
 
 **El servidor de base de datos no debe anotar parámetros** (`log_parameter_max_length = 0` y `log_parameter_max_length_on_error = 0`, y sin `log_statement` que los incluya): el pase viaja como parámetro y en un registro se leería tal cual; y la huella, además de dar el pase, sirve con la clave de `vs010_app` para listar los clientes de esa sesión, cambiar de cliente y cerrarla.
 
 Con la 0060: **web y agente detenidos** (cambia los disparadores de la conexión con X y de los códigos, donde escribe la web), migrar, aplicar `prisma/privilegios.sql` y después el código. Sin `VIGIA_AVISO_CANAL`, «enviar» y «confirmar» quedan apagados, lo dicen en el registro y los demás ciclos corren.
+
+**Permisos justos** (sin migración): con la 0060 puesta y la web y el agente de esa versión o posterior, basta aplicar `prisma/privilegios.sql`, sin detener nada. **Nunca antes de subir ese código:** una web anterior podría leer algo que ya no se le concede. Para volver, se aplica el `privilegios.sql` anterior.
 
 ## Límites conocidos
 **Qué deja de poder hacer la web con el pase (0059) y qué no:**
@@ -790,6 +792,7 @@ Con la 0060: **web y agente detenidos** (cambia los disparadores de la conexión
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.30 · 2027-01-01 · Desarrollo Vigía · permisos justos: la web lee solo las columnas que usa, ni ella ni el agente tocan `auditoria`, y el agente pierde `vs010_aviso_despedida_cerrar()`
 > v0.29 · 2027-01-01 · Desarrollo Vigía · PR 3b de avisos (0060): ciclos «enviar» y «confirmar» con un canal simulado, topes por cliente y de todos, y la razón de lo que no sale
 > v0.28 · 2027-01-01 · Desarrollo Vigía · el cliente activo lo valida la base (0059): la web presenta un pase de su sesión y no lee el texto guardado de las publicaciones
 > v0.27 · 2027-01-01 · Desarrollo Vigía · PR 3a de avisos (0058): nadie espera y todo se borra; candado de topes en una fila, purga propia desde «borrar», despedida que no abre, horario de 4 h como mínimo y número sin aceptar por 30 días

@@ -37,6 +37,7 @@ const contar = async (tx: Prisma.TransactionClient, desde: string): Promise<numb
   return fila!.n;
 };
 
+/** La web solo lee dos de estas; en las demás la política es la segunda barrera, y se prueba con el permiso devuelto. */
 const DE_LA_WEB = ["publicacion", "publicacion_cifras", "cuenta_seguidores", "lectura_cliente", "lectura_fuente"];
 const PARES = [
   ...TABLAS_DE_LECTURA.map((tabla) => ["vs010_agente", tabla] as const),
@@ -70,7 +71,7 @@ describe("aislamiento entre clientes", () => {
     const [suyas, ajenas] = await como(rol, async (tx) => [
       await contar(tx, `${tabla} WHERE cliente_id = '${CLIENTE_A}'`),
       await contar(tx, `${tabla} WHERE cliente_id = '${CLIENTE_B}'`),
-    ]);
+    ], [`GRANT SELECT ON ${tabla} TO ${rol}`]);
     expect(suyas).toBeGreaterThan(0);
     expect(ajenas).toBe(0);
   });

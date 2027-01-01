@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { conCliente as conClienteDeLaWeb, conClienteDeAgente } from "@/db/con-cliente";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
+import { altaDeLlaves, clientesVistos } from "./apoyo/permisos";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 import { abrirPase, conCliente } from "./apoyo/web";
 
@@ -48,6 +49,7 @@ beforeAll(async () => {
     altaDeRelacion(CLIENTE_A, USUARIO_U),
     altaDeRelacion(CLIENTE_B, USUARIO_V),
     `INSERT INTO administrador_idc (usuario_id) VALUES ('${USUARIO_U}')`,
+    altaDeLlaves(CLIENTE_A, CLIENTE_B),
   ]) {
     await migrador.$executeRawUnsafe(sentencia);
   }
@@ -58,13 +60,16 @@ afterAll(async () => {
   await Promise.all([arranque, migrador, app, agente].map((db) => db?.$disconnect()));
 });
 
-/** La app ya no tiene INSERT: se le da en una transacción que se deshace para probar el WITH CHECK de la política. */
+/** La app no inserta relaciones ni lee `cliente`: se le deja, y se deshace, para probar la política de cada una. */
 const CON_ALTA = "GRANT INSERT ON usuario_cliente TO vs010_app";
+const CON_CLIENTE = "GRANT SELECT ON cliente TO vs010_app";
+/** Lo único que la app lee de las relaciones. */
+const RELACION = { clienteId: true, usuarioId: true } as const;
 
 /** Lectura y alta, como la app con el cliente A fijado. */
 async function problemasDeAislamiento(tx: Prisma.TransactionClient): Promise<string[]> {
   const problemas: string[] = [];
-  const relaciones = await tx.usuarioCliente.findMany();
+  const relaciones = await tx.usuarioCliente.findMany({ select: RELACION });
   if (!relaciones.some((r) => r.clienteId === CLIENTE_A)) problemas.push("no ve sus propias filas");
   if (relaciones.some((r) => r.clienteId !== CLIENTE_A)) problemas.push("lee relaciones de otro cliente");
   const clientes = (await tx.cliente.findMany()).map((c) => c.id);
@@ -103,8 +108,8 @@ function mutado<T>(sentencias: string[], revisar: (tx: Prisma.TransactionClient)
 }
 
 describe("prueba 1: un cliente no alcanza las filas de otro", () => {
-  test("con el cliente A fijado, la app lee solo lo de A y, aun con INSERT concedido, crea solo en A", async () => {
-    expect(await mutado([CON_ALTA], problemasDeAislamiento)).toEqual([]);
+  test("con el cliente A fijado, la app lee solo lo de A y crea solo en A, aun con los permisos que no tiene", async () => {
+    expect(await mutado([CON_ALTA, CON_CLIENTE], problemasDeAislamiento)).toEqual([]);
   });
 
   test("la app no inscribe a nadie, ni en su propio cliente", async () => {
@@ -142,7 +147,10 @@ describe("prueba 1: un cliente no alcanza las filas de otro", () => {
 
   test("con INSERT concedido, el alta por modelo de Prisma (con RETURNING) pasa la política en el cliente propio", async () => {
     const creada = await mutado([CON_ALTA], (tx) =>
-      tx.usuarioCliente.create({ data: { clienteId: CLIENTE_A, usuarioId: USUARIO_SUELTO, rol: "ejecutivo" } }),
+      tx.usuarioCliente.create({
+        data: { clienteId: CLIENTE_A, usuarioId: USUARIO_SUELTO, rol: "ejecutivo" },
+        select: RELACION,
+      }),
     );
     expect(creada.clienteId).toBe(CLIENTE_A);
   });
@@ -163,7 +171,7 @@ describe("prueba 1: un cliente no alcanza las filas de otro", () => {
     ["DISABLE ROW LEVEL SECURITY (lectura)", "ALTER TABLE usuario_cliente DISABLE ROW LEVEL SECURITY", "lee relaciones de otro cliente"],
     ["USING (true) en cliente", "ALTER POLICY cliente_del_inquilino ON cliente USING (true)", "en cliente ve 3 fila(s), no solo la suya"],
   ])("mutación %s: la revisión lo ve", async (_nombre, sentencia, problema) => {
-    expect(await mutado([CON_ALTA, sentencia], problemasDeAislamiento)).toContain(problema);
+    expect(await mutado([CON_ALTA, CON_CLIENTE, sentencia], problemasDeAislamiento)).toContain(problema);
   });
 
   test("mutación USING (true) con escritura concedida: se ven los cambios sobre filas de B", async () => {
@@ -206,7 +214,7 @@ describe("auto-inscripción y filas por usuario", () => {
     // U es administrador: con el cliente B fijado ve las de B y la suya en A.
     const vistas = await comoUsuario(
       USUARIO_U,
-      (tx) => tx.usuarioCliente.findMany({ orderBy: { clienteId: "asc" } }),
+      (tx) => tx.usuarioCliente.findMany({ select: RELACION, orderBy: { clienteId: "asc" } }),
       CLIENTE_B,
     );
     expect(vistas.map((r) => [r.clienteId, r.usuarioId])).toEqual([
@@ -216,8 +224,8 @@ describe("auto-inscripción y filas por usuario", () => {
   });
 
   test("en usuario la app ve solo su fila, ninguna sin usuario fijado, y no escribe", async () => {
-    expect((await comoUsuario(USUARIO_U, (tx) => tx.usuario.findMany())).map((u) => u.id)).toEqual([USUARIO_U]);
-    expect(await app.usuario.findMany()).toEqual([]);
+    expect((await comoUsuario(USUARIO_U, (tx) => tx.usuario.findMany({ select: { id: true } }))).map((u) => u.id)).toEqual([USUARIO_U]);
+    expect(await app.usuario.findMany({ select: { id: true } })).toEqual([]);
     await expect(
       app.$executeRawUnsafe("INSERT INTO usuario (correo) VALUES ('otro@ejemplo.example')"),
     ).rejects.toThrow(/permission denied/);
@@ -245,7 +253,7 @@ async function problemasDeReutilizacion(db: PrismaClient, envoltura: Envoltura =
       pase,
       async (tx) => {
         dentro = await sesion(tx);
-        propias = (await tx.cliente.findMany()).length;
+        propias = (await clientesVistos(tx)).length;
         if (cierre === "ROLLBACK") throw new Error("deshacer");
         if (cierre === "error de SQL") await tx.$queryRawUnsafe("SELECT 1/0");
       },
@@ -256,7 +264,7 @@ async function problemasDeReutilizacion(db: PrismaClient, envoltura: Envoltura =
     if (propias !== 1) problemas.push(`${cierre}: dentro de la envoltura no lee su fila`);
     if ((await sesion(db)) !== dentro) problemas.push(`${cierre}: la consulta siguiente usó otra conexión`);
     try {
-      const fuera = (await db.cliente.findMany()).length + (await db.usuarioCliente.findMany()).length;
+      const fuera = (await clientesVistos(db)).length + (await db.usuarioCliente.findMany({ select: RELACION })).length;
       if (fuera > 0) problemas.push(`${cierre}: fuera de la envoltura ve ${fuera} fila(s)`);
     } catch (error) {
       problemas.push(`${cierre}: fuera de la envoltura falla: ${String(error)}`);

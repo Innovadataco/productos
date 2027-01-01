@@ -11,6 +11,7 @@ import { mirarSesion, validarSesion } from "@/db/sesion";
 import { nuevoToken, nuevoTokenConHuella } from "@/sesion/token";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
+import { altaDeCuenta, altaDeLlaves, clientesVistos } from "./apoyo/permisos";
 import {
   huellaAlAzar,
   INACTIVIDAD_MAXIMA_MIN,
@@ -54,6 +55,7 @@ beforeEach(async () => {
     `INSERT INTO usuario (id, correo, estado) VALUES ('${DE_BAJA}', 'baja@ejemplo.example', 'baja')`,
     `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE}', '${USUARIO}', 'ejecutivo')`,
     `INSERT INTO administrador_idc (usuario_id) VALUES ('${ADMIN}')`,
+    altaDeLlaves(CLIENTE),
   ]) {
     await migrador.$executeRawUnsafe(sentencia);
   }
@@ -205,7 +207,7 @@ describe("mirarSesion", () => {
 
 /** Qué ve y cómo está la transacción que recibe la función. */
 const loQueSeVe = async (tx: Transaccion) => ({
-  clientes: (await tx.$queryRaw<Array<{ id: string }>>`SELECT id::text AS id FROM cliente`).map((c) => c.id),
+  clientes: await clientesVistos(tx),
   usuario: (await tx.$queryRaw<Array<{ id: string }>>`SELECT vs010_usuario_actual()::text AS id`)[0]?.id,
   soloLectura: (await tx.$queryRaw<Array<{ valor: string }>>`SELECT current_setting('transaction_read_only') AS valor`)[0]
     ?.valor,
@@ -213,10 +215,9 @@ const loQueSeVe = async (tx: Transaccion) => ({
 
 /** Algo que la web sí puede insertar. */
 const escribirAlgo = (tx: Transaccion) =>
-  tx.$executeRaw`INSERT INTO auditoria (cliente_id, actor_id, accion)
-    VALUES (${CLIENTE}::uuid, ${USUARIO}::uuid, 'CAMBIO_PARAMETRO')`;
+  tx.$executeRawUnsafe(altaDeCuenta(CLIENTE));
 
-const escritos = () => arranque.auditoria.count({ where: { accion: "CAMBIO_PARAMETRO" } });
+const escritos = () => arranque.xCuenta.count();
 
 describe("conSesionSinRenovar", () => {
   test("lee con el usuario y el cliente de la sesión, en solo lectura", async () => {

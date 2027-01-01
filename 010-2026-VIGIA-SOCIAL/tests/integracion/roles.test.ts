@@ -14,8 +14,7 @@ import {
   ROLES_SIN_PROPIEDAD,
   rolesQueSaltanRls,
 } from "./apoyo/revisiones";
-import { sinDejarRastro } from "./apoyo/transacciones";
-import { abrirPase } from "./apoyo/web";
+import { pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 
 const CLIENTES = ["a", "b"].map((letra) => [8, 4, 4, 4, 12].map((largo) => letra.repeat(largo)).join("-"));
 const [PRIMERO] = CLIENTES as [string, string];
@@ -127,19 +126,20 @@ describe("la seguridad por fila en cliente", () => {
     expect(await migrador.cliente.count()).toBe(CLIENTES.length);
   });
 
-  test("vs010_app sin cliente fijado no ve ninguno", async () => {
-    expect(await app.cliente.findMany()).toEqual([]);
+  // La web arma su lista con una función. La política queda de segunda barrera, por si alguien le devuelve el permiso.
+  test("vs010_app no lee la tabla", async () => {
+    await expect(app.$queryRaw`SELECT id FROM cliente`).rejects.toThrow(/permission denied/);
   });
 
-  test("vs010_app con un cliente fijado ve solo ese, y después ninguno", async () => {
-    const { pase } = await abrirPase(arranque, MIEMBRO, PRIMERO);
-    const vistos = await app.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT set_config('app.sesion', ${pase}::text, true)`;
+  test.each([
+    ["sin cliente fijado no ve ninguno", undefined, []],
+    ["con un cliente fijado ve solo ese", PRIMERO, [PRIMERO]],
+  ])("aun con el permiso devuelto, vs010_app %s", async (_caso, cliente, esperados) => {
+    const vistos = await sinDejarRastro(arranque, "GRANT SELECT ON cliente TO vs010_app", async (tx) => {
+      await pasarARol(tx, "vs010_app", { cliente, usuario: MIEMBRO });
       return tx.cliente.findMany();
     });
-    expect(vistos.map((c) => c.id)).toEqual([PRIMERO]);
-    // Misma conexión: la variable queda en '' y NULLIF la vuelve nula (sin error y sin filas).
-    expect(await app.cliente.findMany()).toEqual([]);
+    expect(vistos.map((c) => c.id)).toEqual(esperados);
   });
 
   // El agente lista los clientes solo con la función; la tabla (con los nombres) no la lee.

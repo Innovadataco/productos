@@ -123,7 +123,7 @@ describe("versión consecutiva", () => {
 
 /** Cada cliente ve y escribe solo lo suyo, la app y el agente. */
 async function problemasDeInquilino(tx: Transaccion): Promise<string[]> {
-  const filas = await tx.parametro.findMany();
+  const filas = await tx.parametro.findMany({ select: { clienteId: true } });
   const problemas = filas.some((f) => f.clienteId === CLIENTE_A) ? [] : ["no ve lo suyo"];
   return filas.some((f) => f.clienteId !== CLIENTE_A) ? [...problemas, "ve parámetros de otro cliente"] : problemas;
 }
@@ -141,7 +141,7 @@ describe("aislamiento", () => {
     expect(await leer(CLIENTE_A)).toEqual(lecturaDeA);
     expect(await conClienteDeAgente(CLIENTE_A, problemasDeInquilino, agente)).toEqual([]);
     expect(await conClienteDeAgente(CLIENTE_A, vigente, agente)).toEqual(lecturaDeA);
-    expect(await app.parametro.findMany()).toEqual([]);
+    expect(await app.parametro.findMany({ select: { clienteId: true } })).toEqual([]);
   });
 
   test("la web y el agente no escriben", async () => {

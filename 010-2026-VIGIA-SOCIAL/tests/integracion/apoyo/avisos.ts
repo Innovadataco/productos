@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { type DepsDeCodigos, emitirCodigos, evaluarIntentos } from "@/agente/aviso-destino/codigos";
-import { cerrarDespedida, despedidasDe } from "@/agente/aviso-destino/despedidas";
+import { despedidasDe } from "@/agente/aviso-destino/despedidas";
 import { destinosDe } from "@/agente/aviso-destino/destinos";
 import { apagarAvisos, escribirCodigo, estadoDeAviso, pedirCodigo } from "@/avisos/web";
 import { generarLlaveCliente } from "@/cifrado/llave-cliente";
@@ -161,9 +161,6 @@ export const destinos = (roles: Roles, cliente: string) =>
 
 export const despedidas = (roles: Roles, cliente: string) =>
   comoAgente(roles, cliente, async (tx) => (await despedidasDe(tx, cliente, llavero)).despedidas);
-
-export const cerrar = (roles: Roles, cliente: string, id: string) =>
-  comoAgente(roles, cliente, (tx) => cerrarDespedida(tx, id));
 
 /**
  * El reloj de la base de pruebas puede retroceder unos milisegundos, y lo escrito antes de emitir no vale. Esperar no

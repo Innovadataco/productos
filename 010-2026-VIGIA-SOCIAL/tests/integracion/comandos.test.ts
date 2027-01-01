@@ -145,7 +145,7 @@ const SIN_AAD: Cifrado = {
 
 /** Cada cliente ve su llave y solo la suya; sin cliente fijado, ninguna. */
 async function problemasDeVisibilidad(tx: Transaccion, cliente: string): Promise<string[]> {
-  const vistas = (await tx.llaveCliente.findMany()).map((l) => l.clienteId);
+  const vistas = (await tx.llaveCliente.findMany({ select: { clienteId: true } })).map((l) => l.clienteId);
   const ajenas = vistas.some((id) => id !== cliente) ? ["lee la llave de otro cliente"] : [];
   return vistas.includes(cliente) ? ajenas : [...ajenas, "no lee la suya"];
 }
@@ -167,7 +167,7 @@ describe("prueba 5: la llave de un cliente no abre lo del otro", () => {
     const revisar = (tx: Transaccion) => problemasDeVisibilidad(tx, a.id);
     expect(await conCliente(a.id, a.usuarioId, revisar, app)).toEqual([]);
     expect(await conClienteDeAgente(a.id, revisar, agente)).toEqual([]);
-    for (const db of [app, agente]) expect(await db.llaveCliente.findMany()).toEqual([]);
+    for (const db of [app, agente]) expect(await db.llaveCliente.findMany({ select: { clienteId: true } })).toEqual([]);
   });
 
   test("mutación: con la misma llave para los dos, la revisión lo ve", async () => {
