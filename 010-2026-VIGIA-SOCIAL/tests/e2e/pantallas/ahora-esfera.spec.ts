@@ -14,6 +14,9 @@ const ASENTADA_MS = 1800;
 /** La vitrina contesta al segundo y medio. */
 const RESPUESTA_MS = 5000;
 
+/** Como un iPhone: con menos densidad, los puntos de una esfera pequeña salen apagados. */
+test.use({ deviceScaleFactor: 2 });
+
 async function abrir(page: Page, nivel: string, larga: boolean) {
   await page.goto(`/vitrina?estado=${nivel}${larga ? "&larga=1" : ""}`);
   await page.waitForFunction(() => (document.querySelector("main canvas") as HTMLCanvasElement | null)?.width !== 300);
