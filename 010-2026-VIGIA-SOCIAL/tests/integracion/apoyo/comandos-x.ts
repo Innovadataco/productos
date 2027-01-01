@@ -36,6 +36,8 @@ export async function sembrarTodo(arranque: PrismaClient, estado: EstadoFila, en
       `INSERT INTO gasto_reserva (cliente_id, servicio, ciclo_inicio, dia, abierta_en, peor_micro, propio)
        VALUES ('${c.id}', 'x', '2030-01-07T00:00:00Z', '2030-01-08', '2030-01-08T01:00:00Z', 10, false)`,
       `INSERT INTO auditoria (cliente_id, accion) VALUES ('${c.id}', 'ALTA_CLIENTE')`,
+      `INSERT INTO aviso_pico (id, cliente_id, abierto_en, ultima_alerta_en) VALUES ('${c.id}', '${c.id}', now(), now())`,
+      `INSERT INTO aviso_cola (cliente_id, tipo, pico_id) VALUES ('${c.id}', 'alerta', '${c.id}')`,
     ]) {
       await arranque.$executeRawUnsafe(sentencia);
     }

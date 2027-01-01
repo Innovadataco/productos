@@ -43,6 +43,8 @@ model Cliente {
   avisoAceptaciones AvisoAceptacion[]
   avisoSolicitudes  AvisoSolicitud[]
   avisoDespedidas   AvisoDespedida[]
+  avisoPicos        AvisoPico[]
+  avisoCola         AvisoCola[]
 
   @@map("cliente")
 }
@@ -695,4 +697,35 @@ model AvisoTope {
   @@index([numeroHuella, clase, en], map: "aviso_tope_numero_idx")
   @@index([clase, en], map: "aviso_tope_en_idx")
   @@map("aviso_tope")
+}
+
+/// Un pico de alerta (0055). El índice único del abierto (parcial) va en la migración.
+model AvisoPico {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId      String    @map("cliente_id") @db.Uuid
+  abiertoEn      DateTime  @map("abierto_en") @db.Timestamptz(6)
+  ultimaAlertaEn DateTime  @map("ultima_alerta_en") @db.Timestamptz(6)
+  cerradoEn      DateTime? @map("cerrado_en") @db.Timestamptz(6)
+
+  cliente Cliente     @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  avisos  AvisoCola[]
+
+  @@unique([id, clienteId], map: "aviso_pico_de_quien")
+  @@index([clienteId, cerradoEn], map: "aviso_pico_cerrado_idx")
+  @@map("aviso_pico")
+}
+
+/// Lo que falta avisar: tipo, hora y pico. El índice único por pico (parcial) va en la migración.
+model AvisoCola {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId String   @map("cliente_id") @db.Uuid
+  tipo      String
+  en        DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  picoId    String?  @map("pico_id") @db.Uuid
+
+  cliente Cliente    @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  pico    AvisoPico? @relation(fields: [picoId, clienteId], references: [id, clienteId], onDelete: Restrict, onUpdate: Restrict, map: "aviso_cola_pico_fkey")
+
+  @@index([clienteId, en], map: "aviso_cola_cliente_idx")
+  @@map("aviso_cola")
 }
