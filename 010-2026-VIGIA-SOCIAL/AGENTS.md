@@ -405,6 +405,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - Cualquier usuario del cliente puede pedir el retiro o rechazar lo de otro, y quien confirma primero fija la cuenta. Lo decide la Fábrica.
 - Un corte al tomar la renovación (carrera rara) no deja aviso.
 - **Por verificar contra X:** si retirar tumba toda la autorización, un retiro pendiente viejo mataría una reconexión de la misma cuenta, o la de otro cliente con esa cuenta.
+- **Por verificar contra X:** qué contesta al retirar un token que ya no vale. Si no es `revoked: true`, un retiro repetido no llega a comprobarse: cierra a «revisar en X» al vencer el acceso o a los 7 días.
 - **Por verificar contra X:** el tamaño real de sus tokens. Si pasaran de 4.096 bytes, nadie podría conectarse, y al renovar se cerraría una conexión buena.
 
 
