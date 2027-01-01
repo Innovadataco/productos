@@ -6,6 +6,7 @@ import type { PrismaClient } from "@prisma/client";
 
 /** En orden de borrado: primero las que apuntan a otras. */
 const TABLAS = [
+  "aviso_intento", "aviso_solicitud", "aviso_destino", "aviso_despedida", "aviso_aceptacion", "aviso_tope",
   "x_autorizacion", "x_intento", "x_cuenta",
   "analisis_mencion", "analisis_total_dia", "persona_vigilada",
   "publicacion_cifras", "publicacion_tercero", "publicacion", "publicacion_huella", "cuenta_seguidores",
