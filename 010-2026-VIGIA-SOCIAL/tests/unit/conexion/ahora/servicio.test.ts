@@ -21,6 +21,26 @@ test("cree todos los casos del contrato", async () => {
   }
 });
 
+test.each(["con_valor_habitual", "sin_analisis"])("cree el aviso de ajuste «%s», con datos y sin ellos", async (ajuste) => {
+  const cargas = [
+    { tipo: "datos", datos: { ...DATOS_CALMA, ajuste } },
+    { tipo: "sin_datos", lectura: { tipo: "primera_lectura" }, ajuste },
+  ];
+  for (const carga of cargas) {
+    expect(await crearServicioAhora(contesta({ estado: "listo", carga })).cargar()).toEqual({ tipo: "bien", carga });
+  }
+});
+
+test.each(["otro", "toString", null, 1])("un aviso de ajuste desconocido (%s) es un fallo", async (ajuste) => {
+  const cargas = [
+    { tipo: "datos", datos: { ...DATOS_CALMA, ajuste } },
+    { tipo: "sin_datos", lectura: { tipo: "primera_lectura" }, ajuste },
+  ];
+  for (const carga of cargas) {
+    expect(await crearServicioAhora(contesta({ estado: "listo", carga })).cargar()).toEqual({ tipo: "fallo" });
+  }
+});
+
 test("cargar es un GET sin cuerpo ni marcas; preguntar manda solo el id", async () => {
   const traer = contesta({});
   const servicio = crearServicioAhora(traer);

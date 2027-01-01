@@ -101,13 +101,15 @@ describe("de los parámetros, el migrador solo alcanza los temas", () => {
       await pasarARol(tx, "vs010_migrador");
       return intentar(tx, sentencia);
     });
+  const VALORES: Readonly<Record<string, string>> = { temas: "[]", zona_horaria: '"America/Bogota"', ciclo_x_dia: "1" };
   const alta = (clave: string) => `INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
-    VALUES ('${CLIENTE_A}', '${clave}', '[]', 1, '${USUARIO}', 'prueba')`;
+    VALUES ('${CLIENTE_A}', '${clave}', '${VALORES[clave]}', 1, '${USUARIO}', 'prueba')`;
 
   test("escribe los temas y ninguna otra clave", async () => {
     expect(await como(alta("temas"))).toEqual({ filas: 1, error: "" });
     expect((await como(alta("zona_horaria"))).error).toMatch(/row-level security/);
-    expect((await como(alta("ciclo_x_dia"))).error).toMatch(/row-level security/);
+    // La de solo entorno ni llega a la política: la base no la guarda.
+    expect((await como(alta("ciclo_x_dia"))).error).toMatch(/no se guarda en la base/);
   });
   test("y solo ve los temas", async () => {
     for (const clave of ["temas", "zona_horaria"]) await arranque.$executeRawUnsafe(alta(clave));

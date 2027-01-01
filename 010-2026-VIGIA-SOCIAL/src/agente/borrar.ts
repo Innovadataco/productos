@@ -66,7 +66,10 @@ const parametro = <K extends "zona_horaria" | "retencion_clasificacion_dias">(v:
     v.d.enCliente(v.cliente)(async (tx) => (await leerParametro(tx, clave, v.d.entorno)).valor),
   );
 
-/** Pasar a totales borra el detalle sin vuelta atrás: sin saber cuántos días se conserva, se deja para otra vuelta. */
+/**
+ * Pasar a totales borra el detalle sin vuelta atrás: sin poder leer cuántos días se conserva, se deja para otra vuelta.
+ * Un valor dañado no llega aquí como falla: rige el máximo del catálogo (`anteUnDanado`).
+ */
 async function aTotales(v: Vuelta, pasada: () => Pasada, zona: string, dias: number | undefined): Promise<void> {
   if (dias === undefined) {
     v.d.registro.warn("no se pasa a totales: no se supo cuántos días se conserva", { ciclo: "borrar", cliente: v.cliente });
@@ -77,7 +80,7 @@ async function aTotales(v: Vuelta, pasada: () => Pasada, zona: string, dias: num
 
 async function atender(v: Vuelta): Promise<void> {
   const { d, cliente } = v;
-  // La zona solo redondea horas y agrupa por día: con la de omisión se sigue borrando.
+  // La zona solo redondea horas y agrupa por día: si no se puede leer, con la de omisión se sigue borrando.
   const zona = (await parametro(v, "zona_horaria")) ?? definicionDe("zona_horaria").omision;
   const dias = await parametro(v, "retencion_clasificacion_dias");
   const ahora = () => d.reloj.ahora();

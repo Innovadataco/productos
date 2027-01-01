@@ -1,5 +1,5 @@
 /** Cómo va la lectura y qué falta, en palabras. Puro: del contrato a renglones. */
-import type { LecturaAhora, PendientesAhora } from "../contrato/ahora";
+import type { AjusteIlegible, LecturaAhora, PendientesAhora } from "../contrato/ahora";
 import * as textos from "./textos";
 
 export interface Detalle {
@@ -42,6 +42,14 @@ function dePendientes({ sinAnalizar, porRevisar, vencidas }: PendientesAhora): r
   ];
 }
 
-export function detallesDe(lectura: LecturaAhora, pendientes?: PendientesAhora): readonly Detalle[] {
-  return [...deLectura(lectura), ...(pendientes ? dePendientes(pendientes) : [])];
+export function detallesDe(
+  lectura: LecturaAhora,
+  pendientes?: PendientesAhora,
+  ajuste?: AjusteIlegible,
+): readonly Detalle[] {
+  return [
+    ...(ajuste ? [motivo(textos.AJUSTE_ILEGIBLE[ajuste])] : []),
+    ...deLectura(lectura),
+    ...(pendientes ? dePendientes(pendientes) : []),
+  ];
 }

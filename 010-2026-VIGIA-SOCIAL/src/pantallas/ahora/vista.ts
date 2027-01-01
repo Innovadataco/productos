@@ -48,8 +48,8 @@ function sinDatos(frase: string, cambios: Partial<Vista> = {}): Vista {
 /** Con tantos renglones debajo, la frase grande subiría hasta la esfera. */
 const MUCHOS_DETALLES = 4;
 
-function conMensaje({ mensaje, lectura, pendientes }: DatosAhora, cambios: Partial<Vista> = {}): Vista {
-  const detalles = detallesDe(lectura, pendientes);
+function conMensaje({ mensaje, lectura, pendientes, ajuste }: DatosAhora, cambios: Partial<Vista> = {}): Vista {
+  const detalles = detallesDe(lectura, pendientes, ajuste);
   return sinDatos(mensaje.texto, {
     claveFrase: `mensaje:${mensaje.id}`,
     nivel: mensaje.nivel,
@@ -100,7 +100,7 @@ export function calcularVista(estado: EstadoAhora): Vista {
       };
       return sinDatos(textos.CARGANDO, { ocupado: true, esfera: "pensando" });
     case "sin_datos":
-      return sinDatos(textos.SIN_DATOS, { detalles: detallesDe(estado.lectura) });
+      return sinDatos(textos.SIN_DATOS, { detalles: detallesDe(estado.lectura, undefined, estado.ajuste) });
     case "listo":
       return conMensaje(estado.datos, conRespuesta(estado.respuesta));
     case "pensando":

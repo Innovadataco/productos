@@ -27,8 +27,6 @@ export async function sembrarAhora({ clienteId, usuarioId }: Persona): Promise<v
           cuenta_usuario, cuenta_nombre, permiso_sobre, llave_version, permisos, acceso_vence_en, acceso_emitido_en)
         VALUES (${randomUUID()}::uuid, ${clienteId}::uuid, ${usuarioId}::uuid, now(), 1, 'vigente', now(), ${CUENTA_X}, 'inventada',
           'Inventada', ${SOBRE}::text::jsonb, 1, ARRAY['tweet.read','users.read','offline.access'], now() + interval '1 hour', now())`,
-      db.$executeRaw`INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
-        VALUES (${clienteId}::uuid, 'temas', ${JSON.stringify([TEMA])}::text::jsonb, 1, ${usuarioId}::uuid, 'prueba')`,
       db.$executeRawUnsafe(altaDePersona(clienteId, usuarioId)),
       db.$executeRaw`INSERT INTO gasto_ciclo (cliente_id, servicio, inicio, fin, previo_micro, tope_propio_micro)
         VALUES (${clienteId}::uuid, 'x', date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
@@ -36,6 +34,9 @@ export async function sembrarAhora({ clienteId, usuarioId }: Persona): Promise<v
       db.$executeRaw`INSERT INTO lectura_fuente (cliente_id, fuente, marca, marca_en, vueltas, descartadas, posible_hueco, historia_parcial)
         VALUES (${clienteId}::uuid, 'menciones', NULL, now(), 0, 0, false, false)`,
     ]);
+    // Aparte y con los disparadores puestos: la base valida los parámetros, y este es válido.
+    await db.$executeRaw`INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
+      VALUES (${clienteId}::uuid, 'temas', ${JSON.stringify([TEMA])}::text::jsonb, 1, ${usuarioId}::uuid, 'prueba')`;
     for (let i = 1; i <= CUENTAS; i += 1) {
       const id = randomUUID();
       const creada = hace(i * ENTRE_MENCIONES_MS);

@@ -211,11 +211,12 @@ const loQueSeVe = async (tx: Transaccion) => ({
     ?.valor,
 });
 
-const escribirUnParametro = (tx: Transaccion) =>
-  tx.$executeRaw`INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
-    VALUES (${CLIENTE}::uuid, 'intervalo_lectura_min', '5'::jsonb, 1, ${USUARIO}::uuid, 'ajuste inventado')`;
+/** Algo que la web sí puede insertar. */
+const escribirAlgo = (tx: Transaccion) =>
+  tx.$executeRaw`INSERT INTO auditoria (cliente_id, actor_id, accion)
+    VALUES (${CLIENTE}::uuid, ${USUARIO}::uuid, 'CAMBIO_PARAMETRO')`;
 
-const parametros = () => arranque.parametro.count();
+const escritos = () => arranque.auditoria.count({ where: { accion: "CAMBIO_PARAMETRO" } });
 
 describe("conSesionSinRenovar", () => {
   test("lee con el usuario y el cliente de la sesión, en solo lectura", async () => {
@@ -230,19 +231,19 @@ describe("conSesionSinRenovar", () => {
     });
   });
 
-  test("un INSERT en parametro falla en la base por ser de solo lectura", async () => {
+  test("un INSERT falla en la base por ser de solo lectura", async () => {
     const token = await sesionConToken();
-    await expect(conSesionSinRenovar(token, escribirUnParametro, { base: app })).rejects.toMatchObject({
+    await expect(conSesionSinRenovar(token, escribirAlgo, { base: app })).rejects.toMatchObject({
       meta: { code: "25006" },
     });
-    expect(await parametros()).toBe(0);
+    expect(await escritos()).toBe(0);
   });
 
   test("la app sí puede insertarlo con conSesion, y la conexión no queda en solo lectura", async () => {
     const token = await sesionConToken();
     await conSesionSinRenovar(token, loQueSeVe, { base: app });
-    await expect(conSesion(token, escribirUnParametro, { base: app })).resolves.toBe(1);
-    expect(await parametros()).toBe(1);
+    await expect(conSesion(token, escribirAlgo, { base: app })).resolves.toBe(1);
+    expect(await escritos()).toBe(1);
   });
 
   test.each([

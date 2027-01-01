@@ -61,11 +61,17 @@ describe("crearCiclos", () => {
 
   test.each([
     "VIGIA_ALERTA_AUTORES", "VIGIA_ALERTA_VENTANA_MIN", "VIGIA_AVISO_CIERRE_PICO_MIN", "VIGIA_AVISO_CALMA_MIN",
-  ])("con %s mal puesta no se avisa, y dice cuál es sin repetir el valor", (variable) => {
-    const m = montar({ ...COMPLETO, [variable]: "99999" });
-    expect(m.nombres).toEqual(["borrar", "leer", "clasificar", "conexiones"]);
+    "VIGIA_ZONA_HORARIA", "VIGIA_INTERVALO_LECTURA_MIN", "VIGIA_RETENCION_TEXTO_HORAS", "VIGIA_TOPE_X_CICLO_MICROUSD",
+    "VIGIA_TOPE_X_PROPIO_MICROUSD", "VIGIA_DUDOSO_X_DIA_MICROUSD", "VIGIA_PAUSA_X_FALLAS", "VIGIA_PAUSA_X_INICIAL_MIN",
+    "VIGIA_PAUSA_X_MAXIMA_MIN",
+  ])("con %s mal puesta dice que «avisar» está apagado, sin repetir el valor", (variable) => {
+    const m = montar({ ...COMPLETO, [variable]: "Marte/99999" });
     expect(m.apagados).toEqual([["avisar", expect.stringContaining(variable)]]);
     expect(JSON.stringify(m.lineas)).not.toContain("99999");
+  });
+
+  test("VIGIA_TEMAS no apaga «avisar»: da error a propósito en quien no tiene temas", () => {
+    expect(montar({ ...COMPLETO, VIGIA_TEMAS: "de otro" }).apagados).toEqual([]);
   });
 
   test.each([

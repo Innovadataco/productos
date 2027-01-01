@@ -131,6 +131,11 @@ describe("al abrir", () => {
     abrir(null);
     expect(estado()).toEqual({ tipo: "error", operacion: "cargar" });
   });
+
+  test("sin nada leído, el aviso de un ajuste ilegible también llega a la pantalla", () => {
+    abrir({ tipo: "sin_datos", lectura: { tipo: "primera_lectura" }, ajuste: "sin_analisis" });
+    expect(estado()).toEqual({ tipo: "sin_datos", lectura: { tipo: "primera_lectura" }, ajuste: "sin_analisis" });
+  });
 });
 
 describe("cada minuto", () => {

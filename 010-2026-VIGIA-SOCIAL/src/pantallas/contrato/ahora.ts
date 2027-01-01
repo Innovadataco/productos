@@ -106,11 +106,19 @@ export interface PendientesAhora {
   readonly vencidas: number;
 }
 
+/**
+ * Un ajuste guardado del cliente no se puede leer. Con `con_valor_habitual` Vigía sigue analizando; con `sin_analisis`,
+ * no. El texto lo pone la pantalla y no dice cuál ajuste.
+ */
+export type AjusteIlegible = "con_valor_habitual" | "sin_analisis";
+
 export interface DatosAhora {
   readonly mensaje: MensajeAgente;
   readonly horas: HorasDelDia;
   readonly lectura: LecturaAhora;
   readonly pendientes: PendientesAhora;
+  /** Falta si todos los ajustes se leen. */
+  readonly ajuste?: AjusteIlegible;
 }
 
 export type PreguntaAhora =
@@ -144,7 +152,7 @@ export type FalloDeCarga<ConDatos extends boolean> = {
 export type EstadoAhora =
   | { readonly tipo: "cargando"; readonly datos?: DatosAhora; readonly respuesta?: RespuestaAhora }
   /** Solo «nunca he leído nada». Si ya hubo lectura es `listo`, aunque hoy no haya llegado nada o esté desconectada. */
-  | { readonly tipo: "sin_datos"; readonly lectura: LecturaAhora }
+  | { readonly tipo: "sin_datos"; readonly lectura: LecturaAhora; readonly ajuste?: AjusteIlegible }
   | { readonly tipo: "listo"; readonly datos: DatosAhora; readonly respuesta?: RespuestaAhora }
   | { readonly tipo: "pensando"; readonly pregunta: PreguntaAhora; readonly datos: DatosAhora }
   | FalloDeCarga<true>

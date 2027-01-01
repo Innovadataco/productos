@@ -48,7 +48,7 @@ function registroDeCliente(registro: Registro, toca: Limite, cliente: string): P
  */
 function diaDeCicloSiVale(entorno: DepsAtencion["entorno"], alFallar: (error: unknown) => void): number | undefined {
   try {
-    return resolverParametro("ciclo_x_dia", null, entorno).valor;
+    return resolverParametro("ciclo_x_dia", [], entorno).valor;
   } catch (error) {
     alFallar(error);
     return undefined;

@@ -1,6 +1,6 @@
 /** Las rutas de «Ahora» y la de salir, desde el navegador. Ninguna respuesta se cree sin mirar su forma. */
 import type { LecturaAhora, RespuestaAhora } from "../../pantallas/contrato/ahora";
-import { MOTIVO_PAUSA, MOTIVO_SIN_ANALIZAR } from "../../pantallas/ahora/textos";
+import { AJUSTE_ILEGIBLE, MOTIVO_PAUSA, MOTIVO_SIN_ANALIZAR } from "../../pantallas/ahora/textos";
 import type { CargaAhora } from "./cuerpos";
 
 /** La base corta a los 15 s. */
@@ -52,15 +52,18 @@ function sonPendientes(valor: unknown): boolean {
   );
 }
 
+/** Falta si no hay nada que avisar. */
+const esAjuste = (valor: unknown): boolean => valor === undefined || esClaveDe(AJUSTE_ILEGIBLE, valor);
+
 /** Lo que la pantalla lee sin preguntar: si falta, es otra versión del servidor o no contestó él. */
 function esCarga(valor: unknown): valor is CargaAhora {
   if (!esObjeto(valor)) return false;
-  if (valor.tipo === "sin_datos") return esLectura(valor.lectura);
+  if (valor.tipo === "sin_datos") return esLectura(valor.lectura) && esAjuste(valor.ajuste);
   if (valor.tipo !== "datos" || !esObjeto(valor.datos)) return false;
-  const { mensaje, horas, lectura, pendientes } = valor.datos;
+  const { mensaje, horas, lectura, pendientes, ajuste } = valor.datos;
   return (
     conTexto(mensaje) && NIVELES.has(mensaje.nivel) && Array.isArray(mensaje.opciones) && mensaje.opciones.every(conTexto) &&
-    Array.isArray(horas) && esLectura(lectura) && sonPendientes(pendientes)
+    Array.isArray(horas) && esLectura(lectura) && sonPendientes(pendientes) && esAjuste(ajuste)
   );
 }
 

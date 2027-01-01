@@ -79,11 +79,6 @@ const alcance = (usuario: string) => async (tx: Transaccion): Promise<string[]> 
   const alcanzado = (await visibles(tx)).map((tabla) => `lee ${tabla}`);
   for (const [tabla, sentencia] of [
     [
-      "parametro",
-      `INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
-       VALUES ('${CLIENTE}', 'zona_horaria', '"America/Bogota"', 1, '${usuario}', 'cambio inventado')`,
-    ],
-    [
       "auditoria",
       `INSERT INTO auditoria (cliente_id, actor_id, accion) VALUES ('${CLIENTE}', '${usuario}', 'CAMBIO_PARAMETRO')`,
     ],
@@ -94,7 +89,7 @@ const alcance = (usuario: string) => async (tx: Transaccion): Promise<string[]> 
   return alcanzado;
 };
 
-const TODO = [...TABLAS.map((tabla) => `lee ${tabla}`), "inserta parametro", "inserta auditoria"];
+const TODO = [...TABLAS.map((tabla) => `lee ${tabla}`), "inserta auditoria"];
 
 const comoApp = (usuario: string) => conCliente(CLIENTE, usuario, alcance(usuario), app);
 
@@ -224,28 +219,6 @@ describe("(d) un rol nuevo no está exento", () => {
   test("mutación: exigir usuario solo a vs010_app deja exento al rol nuevo", async () => {
     const soloLaApp = await mutada("vs010_cliente_actual()", "session_user IN ('vs010_agente')", "session_user <> 'vs010_app'");
     expect(await comoRolNuevo([soloLaApp])).toEqual(["parametro"]);
-  });
-});
-
-describe("el autor de un parámetro tiene que estar activo", () => {
-  const habilitado = (usuario: string, cambios: string[]) =>
-    sinDejarRastro(arranque, cambios, async (tx) => {
-      await pasarARol(tx, "vs010_app", { cliente: CLIENTE, usuario });
-      const [fila] = await tx.$queryRaw<Array<{ si: boolean }>>`SELECT vs010_autor_habilitado() AS si`;
-      return fila!.si;
-    });
-
-  test.each([
-    ["miembro", MIEMBRO],
-    ["administrador", ADMIN],
-  ])("un %s de baja no está habilitado", async (_quien, usuario) => {
-    expect(await habilitado(usuario, [])).toBe(true);
-    expect(await habilitado(usuario, [bajaDeUsuario(usuario)])).toBe(false);
-  });
-
-  test("mutación: sin la condición de estado, el administrador de baja queda habilitado", async () => {
-    const sinEstado = await mutada("vs010_autor_habilitado()", "u.estado = 'activo'", "true");
-    expect(await habilitado(ADMIN, [bajaDeUsuario(ADMIN), sinEstado])).toBe(true);
   });
 });
 

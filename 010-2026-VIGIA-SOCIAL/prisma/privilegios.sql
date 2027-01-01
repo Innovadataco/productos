@@ -54,11 +54,8 @@ GRANT EXECUTE ON FUNCTION vs010_entrada_completar(bytea, text, bytea, timestampt
 GRANT EXECUTE ON FUNCTION vs010_intento_anotar(text, text, bytea, bytea) TO vs010_ingreso;
 GRANT EXECUTE ON FUNCTION vs010_cuenta_purgar() TO vs010_ingreso;
 
--- Parámetros: solo se insertan versiones nuevas. El agente solo los lee.
+-- Parámetros: la web y el agente solo los leen. Ningún rol de servicio los escribe.
 GRANT SELECT ON TABLE parametro TO vs010_app, vs010_agente;
-GRANT INSERT (cliente_id, clave, valor, version, autor_id, motivo) ON TABLE parametro TO vs010_app;
--- La evalúa la política de alta: el autor es miembro del cliente actual o administrador de IDC.
-GRANT EXECUTE ON FUNCTION vs010_autor_habilitado() TO vs010_app;
 
 -- Llaves: la app y el agente solo leen la de su cliente.
 GRANT SELECT ON TABLE llave_cliente TO vs010_app, vs010_agente;

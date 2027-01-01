@@ -2,6 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { CASOS_DEL_CONTRATO, DATOS_CALMA, ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";
 import { detallesDe } from "@/pantallas/ahora/detalles";
+import { calcularVista } from "@/pantallas/ahora/vista";
 import type { LecturaAhora, MotivoPausa, MotivoSinAnalizar, PendientesAhora } from "@/pantallas/contrato/ahora";
 import { pintar } from "./apoyo";
 
@@ -84,5 +85,30 @@ describe("la respuesta y el campo libre", () => {
 
   test("el campo para escribir no se ve: en esta entrega el servidor lo rechaza", () => {
     expect(pintar(ESCENARIOS.calma)).not.toContain("<form");
+  });
+});
+
+describe("un ajuste que no se puede leer", () => {
+  const SIGUE = "Un ajuste de su cuenta no se puede leer. Vigía sigue funcionando con el valor habitual. Avise a IDC.";
+  const NO_ANALIZA = "Un ajuste de su cuenta no se puede leer y Vigía no está analizando sus menciones. Avise a IDC.";
+  const lectura: LecturaAhora = { tipo: "sin_conectar", ultima: null };
+  const motivos = (detalles: readonly { texto: string; motivo?: boolean }[]) => detalles.filter((d) => d.motivo).map((d) => d.texto);
+
+  test.each([["con_valor_habitual", SIGUE, NO_ANALIZA], ["sin_analisis", NO_ANALIZA, SIGUE]] as const)(
+    "«%s» sale en su renglón, con datos y sin ellos, y nunca con la otra",
+    (ajuste, suya, otra) => {
+      const conDatos = calcularVista({ tipo: "listo", datos: { ...DATOS_CALMA, ajuste } });
+      const sinDatos = calcularVista({ tipo: "sin_datos", lectura, ajuste });
+      for (const vista of [conDatos, sinDatos]) {
+        expect(motivos(vista.detalles)[0]).toBe(suya);
+        expect(vista.detalles.map((d) => d.texto)).not.toContain(otra);
+      }
+    },
+  );
+
+  test("sin ajuste dañado no sale ninguna", () => {
+    const dichos = calcularVista({ tipo: "listo", datos: DATOS_CALMA }).detalles.map((d) => d.texto);
+    expect(dichos).not.toContain(SIGUE);
+    expect(dichos).not.toContain(NO_ANALIZA);
   });
 });

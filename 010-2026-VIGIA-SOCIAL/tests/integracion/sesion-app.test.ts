@@ -9,7 +9,6 @@ import type { Transaccion } from "@/db/con-cliente";
 import { conSesion, SesionInvalida, SesionSinCliente } from "@/db/con-sesion";
 import { completarRegistro } from "@/db/ingreso";
 import { cerrarSesion, elegirCliente, EleccionRechazada, validarSesion } from "@/db/sesion";
-import { escribirParametro } from "@/parametros/escribir";
 import { huellaDeToken, nuevoToken, nuevoTokenConHuella } from "@/sesion/token";
 import { registroPara, sembrarEnlace } from "./apoyo/acceso";
 import { conectar } from "./apoyo/conexiones";
@@ -118,26 +117,21 @@ describe("la sesión de punta a punta", () => {
     ).resolves.toEqual([{ cliente: OTRO_CLIENTE, actor: ADMIN, accion: "ENTRADA_ADMIN" }]);
   });
 
-  test("la función recibe con quién trabaja, y con eso escribe un parámetro como su autor", async () => {
+  test("la función recibe con quién trabaja, y con eso escribe como su autor", async () => {
     const token = await conElegido(USUARIO, CLIENTE);
 
-    const escrito = await conSesion(
+    await conSesion(
       token,
       (tx, { usuarioId, clienteId }) =>
-        escribirParametro(tx, {
-          clienteId,
-          autorId: usuarioId,
-          clave: "intervalo_lectura_min",
-          valor: 9,
-          motivo: "ajuste inventado",
-        }),
+        tx.$executeRaw`INSERT INTO auditoria (cliente_id, actor_id, accion)
+          VALUES (${clienteId}::text::uuid, ${usuarioId}::text::uuid, 'CAMBIO_PARAMETRO')`,
       { base: app },
     );
 
-    expect(escrito).toEqual({ version: 1 });
     await expect(
-      arranque.$queryRaw`SELECT cliente_id::text AS cliente, autor_id::text AS autor, version FROM parametro`,
-    ).resolves.toEqual([{ cliente: CLIENTE, autor: USUARIO, version: 1 }]);
+      arranque.$queryRaw`SELECT cliente_id::text AS cliente, actor_id::text AS actor FROM auditoria
+        WHERE accion = 'CAMBIO_PARAMETRO'`,
+    ).resolves.toEqual([{ cliente: CLIENTE, actor: USUARIO }]);
   });
 
   test("con una sola conexión, un pedido no deja nada fijado para el siguiente", async () => {
