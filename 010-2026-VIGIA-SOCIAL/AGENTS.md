@@ -626,8 +626,8 @@ Migración 0060. Envía lo que hay en la cola y los códigos. **Hoy solo por un 
 - Si el pico se cierra antes de repetir el «hoy ya no» que no se sabe si llegó, no se repite: esa persona puede quedar callada ese día sin saberlo.
 - A quien apaga o cambia de número después de un «hoy ya no» le llega igual el mensaje de despedida al número anterior.
 - A quien se le dijo «hoy ya no», sin hablar de sus otras cuentas, y ese mismo día confirma los avisos de otro cliente, le llegan los del otro.
-- «Sobre el resto, sí» puede no cumplirse: otra cuenta puede haber gastado su tope sin que a esa persona se le haya dicho.
-- «Hoy ya no le enviaré más mensajes» puede no cumplirse con varias cuentas: si el que calló a otra estaba en camino y falla sin salir, esa se reintenta; y con zonas distintas, el día de otra cuenta puede acabar antes.
+- «Sobre el resto, sí» puede no cumplirse: otra cuenta puede haber gastado su tope, o entre todas el total, sin que a esa persona se le haya dicho.
+- «Hoy ya no le enviaré más mensajes» puede no cumplirse con varias cuentas: si otra repite el suyo porque no se supo si llegó; si el que calló a otra estaba en camino y falla sin salir, esa se reintenta; y con zonas distintas, el día de otra cuenta puede acabar antes.
 - El máximo real de alertas en 24 horas es el total, más la reserva de cada cliente por cada día suyo que toque esas 24 horas (cerca de su medianoche son dos), más esas repeticiones.
 - Una tormenta en varios clientes puede gastar el total de todos: los demás conservan sus 5.
 - Sin `VIGIA_AVISO_CANAL`, tampoco se evalúan los códigos escritos.
