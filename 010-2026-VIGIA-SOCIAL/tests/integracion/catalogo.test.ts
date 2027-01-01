@@ -56,6 +56,7 @@ const POLITICAS = [
   `auditoria | auditoria_app_alta | PERMISSIVE | INSERT | vs010_app | CHECK ((cliente_id = ${CLIENTE_ACTUAL}) AND (accion = 'CAMBIO_PARAMETRO'::text) AND (actor_id = ${USUARIO_ACTUAL}))`,
   `auditoria | auditoria_inquilino_lee | PERMISSIVE | SELECT | vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL})`,
   "auditoria | auditoria_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
+  "auditoria | auditoria_migrador_lee_revisar | PERMISSIVE | SELECT | vs010_migrador | USING (accion = 'X_REVISAR_EN_X'::text)",
   "auditoria_cuenta | auditoria_cuenta_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   `cliente | cliente_del_inquilino | PERMISSIVE | ALL | vs010_agente,vs010_app | USING (id = ${CLIENTE_ACTUAL}) | CHECK (id = ${CLIENTE_ACTUAL})`,
   "cliente | cliente_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
@@ -412,10 +413,10 @@ const HUELLAS: string[] = [
   "vs010_solo_insercion | c5f-abf-9a1-baf-69f-53b-be6-92f-069-6ae-ab",
   "vs010_usuario_actual | afa-d33-d21-8a9-026-ecd-43d-a5d-dfa-9e6-24",
   "vs010_usuario_baja_cierra | b09-9ee-a79-9ad-abf-2d5-e41-2ec-e28-b07-8a",
-  "vs010_x_audita | 4fd-aef-a9f-706-02c-df4-9ff-1ec-1c9-a4b-55",
+  "vs010_x_audita | 7cf-f90-c91-d84-cfc-934-46b-73d-9ba-473-95",
   "vs010_x_autorizacion_paso | 151-e8c-b50-212-be7-b49-71f-e11-3bb-4e3-70",
   "vs010_x_autorizacion_retiro | a1b-347-beb-48f-969-c61-a08-f63-86c-e7a-b1",
-  "vs010_x_baja | bc2-16c-53f-2a3-d92-3f0-589-6f9-90f-c3a-72",
+  "vs010_x_baja | 28c-913-f3f-133-cde-b19-627-ba0-1c8-6a5-48",
   "vs010_x_cuenta_fija | ac9-2b3-1ad-4de-672-972-998-f2c-de9-f85-9a",
 ];
 

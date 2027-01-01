@@ -6,6 +6,7 @@ import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { EstadoFila } from "@/conexion-x/tipos";
 import { altaDePersona, altaDeTotal, CLASIFICADA, contarAnalisis, sembrarAnalisis } from "./apoyo/analisis";
+import { bajaConReloj } from "./apoyo/comandos-x";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion, sembrarFilasX } from "./apoyo/conexion-x";
 import { proceso, PURGAR, sembrarCuentas, sobre } from "./apoyo/cuentas";
@@ -17,14 +18,16 @@ const QUIEN_EMPEZO = "persona00@ejemplo.example";
 const PLAZO_MS = 60_000;
 
 let arranque: PrismaClient;
+let migrador: PrismaClient;
 
 beforeAll(() => {
   arranque = conectar("ARRANQUE");
+  migrador = conectar("MIGRADOR");
 });
 
 afterAll(async () => {
   if (arranque) await vaciarBase(arranque);
-  await arranque?.$disconnect();
+  await Promise.all([arranque, migrador].map((db) => db?.$disconnect()));
 });
 
 /** Los dos clientes con los tres; el A con su conexión en `estado`, el vecino conectado. */
@@ -67,7 +70,7 @@ const cliente = () =>
     (SELECT count(*)::int FROM auditoria WHERE cliente_id = c.id AND accion = 'X_REVISAR_EN_X') AS revisar
     FROM cliente c WHERE id = '${A.id}'`);
 
-const darDeBaja = () => proceso(["baja", "--cliente", A.id]);
+const darDeBaja = (...mas: string[]) => proceso(["baja", "--cliente", A.id, ...mas]);
 
 describe("cliente:baja con filas de los tres", () => {
   test("los disparadores que corren al darla son estos, en este orden", async () => {
@@ -82,30 +85,37 @@ describe("cliente:baja con filas de los tres", () => {
   });
 
   test.each([
-    ["el retiro enviado sin confirmar", "por_retirar", 1, 1],
-    ["el retiro hecho", "cerrada", 0, 0],
-  ] as const)("con %s pasa y no queda una fila; el vecino, intacto", async (_caso, estado, enviados, revisar) => {
+    ["el retiro enviado sin confirmar", "por_retirar", 1, ["--aunque-x-no-responda"], 1, /Revisar en X/],
+    ["el retiro hecho", "cerrada", 0, [], 0, /^$/],
+  ] as const)("con %s pasa y no queda una fila; el vecino, intacto", async (...caso) => {
+    const [, estado, enviados, opcion, revisar, dice] = caso;
     await sembrar(estado, enviados);
     const [antes, vecino] = [await filas(A.id), await filas(B.id)];
     expect(Object.values(antes).every((n) => n > 0)).toBe(true);
-    expect(darDeBaja()).toMatchObject({ codigo: 0, error: "" });
+    const r = darDeBaja(...opcion);
+    expect(r.codigo).toBe(0);
+    expect(r.error).toMatch(dice);
     expect(await filas(A.id)).toEqual(enCero(antes));
     expect(await filas(B.id)).toEqual(vecino);
     expect(await cliente()).toEqual({ estado: "baja", llaves: 0, revisar });
   }, PLAZO_MS);
 
+  // Con el reloj en la mano: por el proceso, cada una esperaría 3 minutos.
   test.each([
-    ["una conexión abierta", "vigente"],
-    ["un retiro sin ningún envío", "por_retirar"],
-  ] as const)("con %s se niega y no borra nada", async (_caso, estado) => {
-    await sembrar(estado);
+    ["una conexión abierta", "vigente", 0, "baja", /ya quedó cortada/],
+    ["un retiro sin ningún envío", "por_retirar", 0, "pedido", /ya quedó cortada/],
+    ["un retiro enviado sin confirmar y sin la opción", "por_retirar", 1, "pedido", /--aunque-x-no-responda/],
+  ] as const)("con %s, sin el agente, se niega y no borra nada", async (...caso) => {
+    const [, estado, enviados, motivo, dice] = caso;
+    await sembrar(estado, enviados);
     const [antes, vecino] = [await filas(A.id), await filas(B.id)];
-    const r = darDeBaja();
-    expect(r.codigo).toBe(1);
-    expect(r.error).toMatch(/conexión con X sin retirar/);
-    expect(await filas(A.id)).toEqual(antes);
+    await expect(bajaConReloj(migrador).correr()).rejects.toThrow(dice);
+    // El corte sí ocurrió: los intentos ya no están.
+    expect(await filas(A.id)).toEqual({ ...antes, x_intento: 0 });
     expect(await filas(B.id)).toEqual(vecino);
     expect(await cliente()).toEqual({ estado: "activo", llaves: 1, revisar: 0 });
+    expect(await una(`SELECT estado, motivo, retiros_enviados AS enviados FROM x_autorizacion
+      WHERE cliente_id = '${A.id}'`)).toEqual({ estado: "por_retirar", motivo, enviados });
   }, PLAZO_MS);
 });
 
@@ -118,7 +128,7 @@ describe("cuenta:purgar con filas de los tres", () => {
     // Algo vencido de verdad, para que la purga borre.
     await arranque.$executeRawUnsafe(`INSERT INTO reto_gastado (huella, proposito, vence_en)
       VALUES (decode(repeat('ab', 32), 'hex'), 'entrada', now() - interval '2 days')`);
-    if (conBaja) expect(darDeBaja().codigo).toBe(0);
+    if (conBaja) expect(darDeBaja("--aunque-x-no-responda").codigo).toBe(0);
     expect(proceso(sobre("baja-cuenta", QUIEN_EMPEZO)).codigo).toBe(0);
     const [antes, vecino] = [await filas(A.id), await filas(B.id)];
     const purga = proceso(PURGAR);

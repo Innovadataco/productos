@@ -7,10 +7,15 @@ import type { DatosDeLlaves } from "./cuenta/llaves";
 import type { DatosDePurga } from "./cuenta/purgar";
 import type { DatosDeRevocacion } from "./cuenta/revocar";
 import { ErrorComando } from "./errores";
+import type { DatosDeDuena } from "./x/duena";
+import type { Confirmable } from "./x/lo-leido";
 
 export const USO = `Uso:
   alta --nombre <nombre> --correo <correo> --rol ejecutivo [--administrador-idc]
-  baja --cliente <id>
+  baja --cliente <id> [--aunque-x-no-responda]
+  duena --cliente <id> --usuario <usuario de X>
+  cambiar-cuenta --cliente <id> [--confirmar <id>]
+  borrar-lo-leido --cliente <id> [--confirmar <id>]
   alta-admin --correo <correo> [--operador <correo>]
   acceso --correo <correo> --operador <correo>
   llaves --correo <correo> --operador <correo>
@@ -20,7 +25,9 @@ export const USO = `Uso:
 
 export type Orden =
   | { comando: "alta"; datos: DatosDeAlta }
-  | { comando: "baja"; clienteId: string }
+  | { comando: "baja"; clienteId: string; aunqueXNoResponda?: boolean }
+  | { comando: "duena"; datos: DatosDeDuena }
+  | { comando: "cambiar-cuenta" | "borrar-lo-leido"; datos: Confirmable }
   | { comando: "alta-admin"; datos: DatosDeAltaAdmin }
   | { comando: "acceso"; datos: DatosDeAcceso }
   | { comando: "llaves"; datos: DatosDeLlaves }
@@ -57,10 +64,26 @@ function ordenDeCliente(comando: string | undefined, resto: string[]): Orden | u
     }
   }
   if (comando === "baja") {
-    const { cliente } = valores(resto, { cliente: { type: "string" } });
-    if (typeof cliente === "string") return { comando, clienteId: cliente };
+    const { cliente, "aunque-x-no-responda": aunque } = valores(resto, {
+      cliente: { type: "string" },
+      "aunque-x-no-responda": { type: "boolean" },
+    });
+    if (typeof cliente !== "string") return undefined;
+    return { comando, clienteId: cliente, ...(aunque === true ? { aunqueXNoResponda: true } : {}) };
   }
   return undefined;
+}
+
+function ordenDeX(comando: string | undefined, resto: string[]): Orden | undefined {
+  if (comando === "duena") {
+    const { cliente, usuario } = valores(resto, { cliente: { type: "string" }, usuario: { type: "string" } });
+    if (typeof cliente !== "string" || typeof usuario !== "string") return undefined;
+    return { comando, datos: { clienteId: cliente, usuario } };
+  }
+  if (comando !== "cambiar-cuenta" && comando !== "borrar-lo-leido") return undefined;
+  const { cliente, confirmar } = valores(resto, { cliente: { type: "string" }, confirmar: { type: "string" } });
+  if (typeof cliente !== "string") return undefined;
+  return { comando, datos: { clienteId: cliente, ...(typeof confirmar === "string" ? { confirmar } : {}) } };
 }
 
 function ordenDeRevocacion(resto: string[]): Orden | undefined {
@@ -91,7 +114,7 @@ function ordenDeCuenta(comando: string | undefined, resto: string[]): Orden | un
 }
 
 export function leerArgumentos([comando, ...resto]: string[]): Orden {
-  const orden = ordenDeCliente(comando, resto) ?? ordenDeCuenta(comando, resto);
+  const orden = ordenDeCliente(comando, resto) ?? ordenDeX(comando, resto) ?? ordenDeCuenta(comando, resto);
   if (!orden) throw new ErrorComando(USO);
   return orden;
 }
