@@ -81,7 +81,8 @@ test.each([
 ])("fuera de READ COMMITTED la baja de %s no borra nada de avisos", async (_caso, sql) => {
   await expect(roles.arranque.$transaction(
     [
-      // Solo los disparadores de avisos: los de antes ya lo exigen por su cuenta.
+      // Solo los de avisos a quién: los de antes ya lo exigen, y el de la cola lo diría con el mismo texto.
+      roles.arranque.$executeRawUnsafe(`ALTER TABLE cliente DISABLE TRIGGER cliente_baja_pico_aviso`),
       roles.arranque.$executeRawUnsafe(`ALTER TABLE usuario DISABLE TRIGGER usuario_baja_cierra`),
       roles.arranque.$executeRawUnsafe(`ALTER TABLE cliente DISABLE TRIGGER cliente_baja_borra_lectura`),
       roles.arranque.$executeRawUnsafe(`ALTER TABLE cliente DISABLE TRIGGER cliente_baja_borra_persona`),

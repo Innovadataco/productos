@@ -55,7 +55,7 @@ describe("cuándo da la baja", () => {
     expect(m.esperas).toEqual([2_000, 2_000]);
   });
 
-  test("toma lectura, análisis y conexión, en ese orden, y vuelve a mirar antes de dar la baja", async () => {
+  test("toma la fila del cliente, lectura, análisis y conexión, en ese orden, y vuelve a mirar antes de dar la baja", async () => {
     const m = montar(PENDIENTE);
     await m.correr();
     const desde = m.pasos.findIndex((s) => s.includes("vs010:lectura"));
@@ -66,7 +66,10 @@ describe("cuándo da la baja", () => {
       return s.startsWith("UPDATE cliente") ? ["baja"] : [];
     });
     expect(orden.slice(0, 5)).toEqual(["lectura", "analisis", "conexion-x", "mirar", "baja"]);
-    expect(m.pasos[desde - 1]).toBe("SET LOCAL lock_timeout = '2s'");
+    // La fila antes que los candados, como `x:cambiar-cuenta`, y el plazo antes que todo.
+    expect(m.pasos.slice(desde - 2, desde)).toEqual([
+      "SET LOCAL lock_timeout = '2s'", expect.stringMatching(/^SELECT 1 FROM cliente .* FOR NO KEY UPDATE$/),
+    ]);
   });
 
   test("un 2xx que llega entre la espera y la transacción la detiene", async () => {

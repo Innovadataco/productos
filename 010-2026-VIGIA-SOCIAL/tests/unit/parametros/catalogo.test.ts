@@ -23,6 +23,8 @@ describe("catálogo de parámetros", () => {
       ["alerta_ventana_min", 60, "VIGIA_ALERTA_VENTANA_MIN"],
       ["retencion_clasificacion_dias", 90, "VIGIA_RETENCION_CLASIFICACION_DIAS"],
       ["temas", null, "VIGIA_TEMAS"],
+      ["aviso_cierre_pico_min", 360, "VIGIA_AVISO_CIERRE_PICO_MIN"],
+      ["aviso_calma_min", 60, "VIGIA_AVISO_CALMA_MIN"],
     ]);
   });
 
@@ -48,6 +50,8 @@ describe("catálogo de parámetros", () => {
     ["alerta_autores", [2, 1_000]],
     ["alerta_ventana_min", [15, 1_440]],
     ["retencion_clasificacion_dias", [7, 365]],
+    ["aviso_cierre_pico_min", [60, 1_440]],
+    ["aviso_calma_min", [60, 1_440]],
   ] as const)("%s acepta sus límites", (clave, valores) => {
     for (const valor of valores) expect(definicionDe(clave).validar(valor)).toBe(valor);
   });
@@ -68,6 +72,8 @@ describe("catálogo de parámetros", () => {
     ["alerta_autores", [...malosEnteros, 1, 1_001]],
     ["alerta_ventana_min", [14, 1_441, 15.5, "60", null]],
     ["retencion_clasificacion_dias", [6, 366, "90", null]],
+    ["aviso_cierre_pico_min", [59, 1_441, 90.5, "360", null]],
+    ["aviso_calma_min", [59, 1_441, 90.5, "60", null]],
     ["temas", [null, undefined, "el corte de agua", {}, [1], ["x"], ["otro"], ["agua", "Agua"], ["elecciones"], Array(21).fill("agua")]],
   ] as const)("%s rechaza lo que no vale", (clave, valores) => {
     for (const valor of valores) expect(() => definicionDe(clave).validar(valor), String(valor)).toThrow();
@@ -80,6 +86,11 @@ describe("catálogo de parámetros", () => {
     expect(valor).not.toBe(entrada);
     expect(Object.isFrozen(valor)).toBe(true);
     expect(definicionDe("temas").validar([])).toEqual([]);
+  });
+
+  test.each(["aviso_cierre_pico_min", "aviso_calma_min"] as const)("%s solo se toma de la variable", (clave) => {
+    // La web puede escribir parámetros: con una fila suya podría callar los avisos.
+    expect(definicionDe(clave).soloEntorno).toBe(true);
   });
 
   test("los temas son de cada cliente: una variable de entorno no los fija", () => {

@@ -246,9 +246,11 @@ const TABLAS: Record<string, [baja: Suerte, cambiarCuenta: Suerte, borrarLoLeido
   analisis_total_dia: ["borra", "borra", "borra"],
   auditoria: ["queda", "queda", "queda"],
   aviso_aceptacion: ["borra", "queda", "queda"],
+  aviso_cola: ["borra", "queda", "queda"],
   aviso_despedida: ["borra", "queda", "queda"],
   aviso_destino: ["borra", "queda", "queda"],
   aviso_intento: ["borra", "queda", "queda"],
+  aviso_pico: ["borra", "queda", "queda"],
   aviso_solicitud: ["borra", "queda", "queda"],
   cuenta_seguidores: ["borra", "borra", "borra"],
   gasto_ciclo: ["queda", "queda", "queda"],
@@ -284,6 +286,8 @@ describe.each([
     for (const [tabla, suertes] of Object.entries(TABLAS)) {
       if (suertes[columna] === "borra") expect(despues[tabla], tabla).toBe(0);
       else if (tabla === "auditoria") expect(despues[tabla]).toBeGreaterThanOrEqual(antes[tabla]!);
+      // Cambiar de cuenta corta la conexión a propósito: deja un aviso de corte.
+      else if (tabla === "aviso_cola" && columna === 1) expect(despues[tabla]).toBe(antes[tabla]! + 1);
       else expect(despues[tabla], tabla).toBe(antes[tabla]);
     }
     expect(await filasPorTabla(arranque, B.id)).toEqual(vecino);

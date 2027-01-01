@@ -12,7 +12,7 @@ import { avisoDeRevision, mirarRetiros, negativaDe, puedeDejarDeEsperar } from "
 import { ponerPlazoDeCandado, traduciendoOcupado } from "./candado";
 import { ErrorComando } from "./errores";
 import { exigirMigrador } from "./exigir-migrador";
-import { tomarCandadosDelCliente } from "./x/candados";
+import { tomarCandadosDelCliente, tomarFilaDelCliente } from "./x/candados";
 import { CLIENTE_OCUPADO, estadoDelCliente, SIN_CLIENTE_ACTIVO, type Salida } from "./x/comun";
 
 export const ESPERA_DE_BAJA_MS = 180_000;
@@ -89,6 +89,8 @@ const darla = ({ clienteId, aunqueXNoResponda = false }: PedidoDeBaja, d: DepsBa
   traduciendoOcupado(() => d.transaccion(async (tx) => {
     await exigirMigrador(tx);
     await ponerPlazoDeCandado(tx);
+    // La fila antes que los candados, como `x:cambiar-cuenta`: al revés, los dos a la vez se interbloquean.
+    await tomarFilaDelCliente(tx, clienteId);
     await tomarCandadosDelCliente(tx, clienteId);
     const negativa = negativaDe(await mirarRetiros(tx, clienteId, d.ahora()), aunqueXNoResponda);
     if (negativa) throw new ErrorComando(negativa);

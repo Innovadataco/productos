@@ -142,7 +142,7 @@ GRANT UPDATE (publicacion_id, creada_en, leida_en, vence_en, estado, fallos_prop
   turno_id, turno_vence_en, motivo, postura, tema, gravedad, contexto, modelo, version_instrucciones, duracion_ms,
   cerrada_en) ON TABLE analisis_mencion TO vs010_agente;
 GRANT SELECT (cliente_id, publicacion_id, creada_en, estado, motivo, ultimo_intento_en, postura, tema, gravedad,
-  cerrada_en) ON TABLE analisis_mencion TO vs010_app;
+  cerrada_en, vence_en) ON TABLE analisis_mencion TO vs010_app;
 GRANT SELECT ON TABLE analisis_total_dia TO vs010_agente;
 GRANT INSERT (cliente_id, dia, estado, postura, tema, gravedad, cantidad) ON TABLE analisis_total_dia TO vs010_agente;
 GRANT UPDATE (cantidad) ON TABLE analisis_total_dia TO vs010_agente;
@@ -162,6 +162,9 @@ GRANT SELECT (cliente_id, usuario_id, ultimos, confirmado_en, horario_desde, hor
 GRANT UPDATE (horario_desde, horario_hasta) ON TABLE aviso_destino TO vs010_app;
 GRANT EXECUTE ON FUNCTION vs010_aviso_apagar() TO vs010_app;
 -- El agente, ninguna tabla de avisos: solo estas funciones, y cada una sobre el cliente que tiene activo.
+-- La cola y los picos: la web no los lee ni los escribe.
+GRANT EXECUTE ON FUNCTION vs010_aviso_pico_anotar(text, integer, integer), vs010_aviso_cola_purgar(),
+  vs010_aviso_turno() TO vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_aviso_por_atender(), vs010_aviso_emitir(uuid, bytea, text, bytea),
   vs010_aviso_evaluar(), vs010_aviso_destinos(), vs010_aviso_despedidas(), vs010_aviso_despedida_cerrar(uuid)
   TO vs010_agente;

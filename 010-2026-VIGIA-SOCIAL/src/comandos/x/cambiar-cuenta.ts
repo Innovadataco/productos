@@ -1,6 +1,7 @@
 /**
  * Deja al cliente listo para conectar otra cuenta de X: borra lo leído y su análisis, manda a retirar la conexión
- * abierta, borra los intentos y quita la cuenta fija. La siguiente que se confirme queda fija.
+ * abierta, borra los intentos, quita la cuenta fija y cierra el pico de alerta: la de la cuenta nueva avisa. La
+ * siguiente que se confirme queda fija.
  */
 import { cortarConexiones } from "@/conexion-x/baja-base";
 import { filaAbierta } from "@/conexion-x/base-filas";
@@ -57,6 +58,9 @@ async function cambiar(tx: Transaccion, clienteId: string, borrado: LoLeido & Co
   await borrarTodoLoLeido(tx, clienteId);
   await cortarConexiones(tx, clienteId, "pedido");
   await tx.$executeRaw`DELETE FROM x_cuenta WHERE cliente_id = ${clienteId}::text::uuid`;
+  // Al final, y con la fila del cliente tomada desde el principio: el ciclo «avisar» no abre otro mientras tanto.
+  await tx.$executeRaw`UPDATE aviso_pico SET cerrado_en = greatest(clock_timestamp(), abierto_en)
+    WHERE cliente_id = ${clienteId}::text::uuid AND cerrado_en IS NULL`;
   await tx.$executeRaw`INSERT INTO auditoria (cliente_id, accion, detalle)
     VALUES (${clienteId}::text::uuid, 'X_CUENTA_CAMBIADA', ${JSON.stringify(borrado)}::jsonb)`;
 }
@@ -73,5 +77,5 @@ export async function cambiarCuentaEnTransaccion(tx: Transaccion, datos: Confirm
     }
     await cambiar(tx, clienteId, todo);
     return { resultado: { borrado: todo }, aviso: avisoFinal(conexion) };
-  });
+  }, { conLaFila: true });
 }
