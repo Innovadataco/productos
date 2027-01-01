@@ -1,13 +1,15 @@
-/** Con 5.000 filas por retirar de un cliente, cada paso de la cola y de la baja recibe de la base a lo sumo una. */
+/** Con 5.000 filas de un cliente, cada paso de la cola, de la baja y de la web recibe de la base a lo sumo una. */
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { crearAlmacenBajaBase } from "@/conexion-x/baja-base";
+import { crearAlmacenWebBase } from "@/conexion-x/almacen-web-base";
 import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
-import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
-import { CUENTA, permiso, RETIRO } from "../unit/conexion-x/apoyo/escenario";
+import { conMostrada } from "../unit/conexion-x/apoyo/mostrada";
+import { CUENTA, huellas, intento, permiso, RETIRO, uuid } from "../unit/conexion-x/apoyo/escenario";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -17,6 +19,7 @@ const POR_RETIRAR = 5_000;
 const PLAZO_MS = 60_000;
 let arranque: PrismaClient;
 let agente: PrismaClient;
+let app: PrismaClient;
 
 /** Las filas por retirar y, la última, un canje a medias. */
 async function sembrar(): Promise<void> {
@@ -58,6 +61,7 @@ function contando(tx: Transaccion, recibidas: number[]): Transaccion {
 beforeAll(() => {
   arranque = conectar("ARRANQUE");
   agente = conectar("AGENTE", 1);
+  app = conectar("APP", 1);
 });
 beforeEach(async () => {
   await sembrarConexion(arranque);
@@ -65,7 +69,7 @@ beforeEach(async () => {
 }, PLAZO_MS);
 afterAll(async () => {
   if (arranque) await vaciarBase(arranque);
-  await Promise.all([arranque, agente].map((db) => db?.$disconnect()));
+  await Promise.all([arranque, agente, app].map((db) => db?.$disconnect()));
 }, PLAZO_MS);
 
 const comun = { clienteId: A.id, ahora: () => new Date(), ajustes: AJUSTES_CONEXION };
@@ -100,6 +104,32 @@ test("ningún paso de la cola ni de la baja recibe más de una fila", async () =
     `SELECT count(*)::int AS n FROM x_autorizacion WHERE cliente_id = '${A.id}' AND proximo_en IS NOT NULL`,
   );
   expect(queda!.n).toBe(0);
+}, PLAZO_MS);
+
+test("ningún paso de la web recibe más de una fila", async () => {
+  const recibidas: number[] = [];
+  const enTransaccion: Parameters<typeof conMostrada>[1] = (fn) =>
+    conCliente(A.id, A.usuarios[0], (tx) => fn(contando(tx, recibidas)), app);
+  const web = conMostrada(
+    crearAlmacenWebBase({ ...comun, sesionViva: async () => true, enTransaccion }),
+    enTransaccion,
+  );
+  const abierta = await web.ultima();
+  expect(abierta).toMatchObject({ estado: "canjeando", revisarEnX: false });
+  expect(await web.estadoDe(abierta!.id)).toBe("canjeando");
+  expect(await web.guardarIntento(intento(1))).toBe("comprobando");
+  expect(await web.rechazar(abierta!.id)).toBe(false);
+  expect(await web.confirmar(abierta!.id)).toBe(false);
+  await web.cerrarCanje(abierta!.id, { motivo: "permisos", revisarEnX: true });
+  // Sin abierta, la última que se está retirando.
+  expect(await web.ultima()).toMatchObject({ estado: "por_retirar", revisarEnX: true });
+  // Las 5.000 son de la última hora: el tope se alcanza sin contarlas todas.
+  expect(await web.guardarIntento(intento(1))).toBe("demasiados");
+  expect(await web.tomarIntento(huellas(1), true)).toBeNull();
+  expect(await web.guardarCanje(uuid(9), permiso("n"))).toBe(false);
+
+  expect(recibidas.length).toBeGreaterThan(8);
+  expect(Math.max(...recibidas)).toBe(1);
 }, PLAZO_MS);
 
 describe("el cliente del bloqueo", () => {

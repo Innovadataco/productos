@@ -2,14 +2,14 @@
 
 Agente de IA que vigila las redes de un ejecutivo, mide el sentimiento, detecta riesgos, avisa y redacta borradores. Publica solo con la aprobación del ejecutivo. Es un producto para muchos clientes: cada uno se activa con parámetros, sin código.
 
-El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1), la base mínima con sus cuatro roles, `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, los comandos de alta y baja, la sesión con su camino único a los datos (`conSesion`), las funciones de entrada con llaves de acceso y los comandos de cuenta (ver «Llaves de acceso»). La web y el agente no arrancan sin su base. Las pantallas de entrada ya llaman a esas funciones por las rutas de `src/app/api/acceso/`. El agente ya tiene la conexión con X para leer y renovar, y hay comandos para la cuenta conectada y su baja, pero no hay pantalla para conectar una cuenta; sin Claude, WhatsApp ni Telegram.
+El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1), la base mínima con sus cuatro roles, `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, los comandos de alta y baja, la sesión con su camino único a los datos (`conSesion`), las funciones de entrada con llaves de acceso y los comandos de cuenta (ver «Llaves de acceso»). La web y el agente no arrancan sin su base. Las pantallas de entrada ya llaman a esas funciones por las rutas de `src/app/api/acceso/`. El agente ya tiene la conexión con X para leer y renovar, hay comandos para la cuenta conectada y su baja, y la web tiene las rutas para conectarla (`src/app/api/x/`), pero todavía no hay pantalla; sin Claude, WhatsApp ni Telegram.
 
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
 - `web`: Next.js en `src/app/`. Ruta pública `GET /api/salud` → `{estado, version}`, sin caché.
 - `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Corre los ciclos de borrar, leer, clasificar y conexiones (ver «Los ciclos del agente»).
 
-Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`), `APP_VERSION` (`local`), la duración de la sesión (`VIGIA_SESION_VIDA_MIN` y `VIGIA_SESION_INACTIVIDAD_MIN`, ver «Sesión»), `VIGIA_RP_ID` y `VIGIA_ORIGEN`, que no tienen omisión (ver «Llaves de acceso»), y las llaves de la app de X (`VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, sin omisión; ver «Conexión con X»). Contenedores con nombre `vs-010-*`.
+Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`), `APP_VERSION` (`local`), la duración de la sesión (`VIGIA_SESION_VIDA_MIN` y `VIGIA_SESION_INACTIVIDAD_MIN`, ver «Sesión»), `VIGIA_RP_ID` y `VIGIA_ORIGEN`, que no tienen omisión (ver «Llaves de acceso»), las llaves de la app de X (`VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, sin omisión; ver «Conexión con X»), y para conectar, en la web también, la clave maestra y `VIGIA_CICLO_X_DIA`. Contenedores con nombre `vs-010-*`.
 
 ## Comandos locales
 Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carpeta:
@@ -106,7 +106,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - **Viva** solo la dice `vs010_sesion_viva()`, la única definición y sin candado: sin cerrar, sin vencer, dentro de la inactividad y con usuario activo. Usa la hora del reloj al momento (`clock_timestamp()`). `vs010_sesion_tomar()`, que usan cerrar y elegir cliente, primero bloquea la fila y **después** la consulta, para ver lo que confirmó quien la tenía.
 - `vs010_sesion_validar(huella)` (rol de la app) devuelve una fila con `motivo` nulo si la sesión está viva; una fila con `motivo = 'inactividad'` si solo pasó la inactividad (no la renueva); y 0 filas en cualquier otro caso, sin motivo: baja, revocada, vencida, cerrada o inventada dan lo mismo. No bloquea la sesión, y escribe `ultimo_uso` como mucho una vez por minuto (con inactividad corta, la mitad de ella); si al renovarlo otra transacción la cerró, cambió su huella o dio de baja al usuario, responde 0 filas.
 - `conSesion` rechaza también la inactiva: cualquier sesión que no esté viva responde igual.
-- **Mirar sin renovar:** `vs010_sesion_mirar(huella)` responde lo mismo que validar y no escribe nada. La usa `conSesionSinRenovar`, con la transacción en solo lectura. La usa solo `GET /api/ahora`, lo que la pantalla pide sola cada minuto, para que una pestaña abierta venza a los 30 minutos sin uso. `POST /api/ahora/pregunta` la toca una persona: usa `conSesion` y renueva. Las dos toman los datos de `src/conexion/ahora/lector.ts`. Sin noticias del servidor, la pantalla deja de afirmar «En calma» a los 5 minutos y la alerta a los 60. Dentro no se puede escribir ni usar `FOR UPDATE` o `FOR SHARE`.
+- **Mirar sin renovar:** `vs010_sesion_mirar(huella)` responde lo mismo que validar y no escribe nada. La usa `conSesionSinRenovar`, con la transacción en solo lectura. La usan solo `GET /api/ahora`, lo que la pantalla pide sola cada minuto, para que una pestaña abierta venza a los 30 minutos sin uso, y `GET /api/x/estado`. `POST /api/ahora/pregunta` la toca una persona: usa `conSesion` y renueva. Las dos de «Ahora» toman los datos de `src/conexion/ahora/lector.ts`. Sin noticias del servidor, la pantalla deja de afirmar «En calma» a los 5 minutos y la alerta a los 60. Dentro no se puede escribir ni usar `FOR UPDATE` o `FOR SHARE`.
 - **Elegir o cambiar cliente** (`vs010_sesion_fijar_cliente`) rota la huella en la misma fila: el token anterior deja de valer, el nuevo se devuelve una vez y `vence_en` no se mueve (la vida no se reinicia). Exige sesión viva, huella nueva distinta, cliente activo y que quien elige sea miembro o administrador de IDC. Falla con `false`, sin decir cuál de las condiciones falló. Toma el cliente con `FOR SHARE`: elegirlo y darlo de baja se ordenan, y no queda una entrada después de su baja. Cerrar y elegir dan error si no cambian exactamente una fila.
 - `vs010_sesion_cerrar` cierra y audita `SESION_CERRADA` una sola vez; repetir da `false`.
 - **La baja cierra sesiones, enlaces y llaves.** Cuando un usuario pasa a `baja`, el disparador `usuario_baja_cierra` cierra toda sesión suya sin cerrar ni vencida (también la inactiva) y audita `SESIONES_CERRADAS_POR_BAJA`. Venga de donde venga el cambio. Al reactivar al usuario, las sesiones cerradas no reviven. La baja cierra también sus enlaces y revoca sus llaves; ascender a un usuario a administrador cierra sus sesiones y sus enlaces abiertos y revoca sus llaves: quien asciende registra su equipo otra vez con un enlace nuevo de `cuenta:acceso`. La migración 0015 cierra las sesiones abiertas antes de ella. **Solo se hace en READ COMMITTED:** en otro nivel la base la rechaza, porque podría no ver una sesión recién abierta.
@@ -117,7 +117,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 ## Camino único a los datos
 - La web llega a los datos de un cliente **solo por `conSesion(token, fn)`** (`src/db/con-sesion.ts`): valida la sesión (una sentencia, ya confirmada) y abre `conCliente` con el usuario y el cliente **de la sesión**. Quien llama no puede decir cuáles; `fn(tx, contexto)` los recibe en `contexto` (`usuarioId` y `clienteId`, congelado) para escribir con ellos. Sin cliente elegido, `SesionSinCliente`; sesión que no está viva, `SesionInvalida`.
 - **El candado** (`tests/unit/db/camino-unico.candado.test.ts`, con la lógica en `tests/apoyo/camino-unico.ts`) analiza el árbol de TypeScript, no el texto, para que un comentario que nombre `conCliente` no cuente. Fija que `conCliente` solo lo importa `src/db/con-sesion.ts`; que `conClienteDeAgente` solo lo importa `src/agente/`; que `set_config` con `app.cliente_id` o `app.usuario_id` aparece solo en `con-cliente.ts`; y que `db/ingreso` solo lo importan `src/acceso/registro.ts`, `entrada.ts` y `fallos.ts`. Con listas cerradas fija además quién importa `src/db/prisma` (`arranque`, `clientes-de-sesion`, `con-cliente`, `ingreso` y `sesion`), quién nombra las funciones de ingreso (`db/ingreso`), que nadie nombra `vs010_sesion_abrir` y quién nombra `vs010_ingreso` (`db/ingreso`, `db/comprobar-rol` y `db/arranque`, que solo comprueba esa conexión al arrancar la web). Sigue vigente el «sin red» de `conCliente`.
-- El candado fija también que `conSesionSinRenovar` solo la importa `src/app/api/ahora/route.ts`, que solo puede exportar su `GET` y la configuración de ruta de Next, y que esa ruta no importa lo que renueva la sesión (`validarSesion`, `conSesion` ni `src/acceso/sesion`). No sigue lo que renueve a través de otro módulo.
+- El candado fija también que `conSesionSinRenovar` solo la importan `src/app/api/ahora/route.ts` y `src/app/api/x/estado/route.ts`, que cada una solo puede exportar su `GET` y la configuración de ruta de Next, y que ninguna importa lo que renueva la sesión (`validarSesion`, `sigueEnLaSesion`, `conSesion`, `src/acceso/sesion` ni `src/conexion-x/servidor`). No sigue lo que renueve a través de otro módulo.
 - **Lo que se le escapa:** una cadena armada por pedazos, o un archivo autorizado que entregue la puerta o el cliente de Prisma envueltos en otra función. El candado revisa la forma del código, no lo que la base ejecuta.
 
 ## Arranque y rol
@@ -346,11 +346,38 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 - La baja borra las tres tablas o no se confirma. `vs010_analisis_borrar` (solo el migrador) borra filas y totales, y deja la persona.
 
 ## Conexión con X
-La autorización de cada cliente está en `src/conexion-x/`. El agente la usa para **entregar y renovar** el permiso al leer, y para **identificar cuentas y retirar permisos** (ciclo de conexiones). La web solo consulta qué cuenta está conectada, para «Ahora». **Nadie puede conectar una cuenta todavía:** faltan las rutas.
+La autorización de cada cliente está en `src/conexion-x/`. El agente la usa para **entregar y renovar** el permiso al leer, y para **identificar cuentas y retirar permisos** (ciclo de conexiones). La web consulta qué cuenta está conectada, para «Ahora», y tiene las rutas para conectarla (ver «Rutas»). Todavía no hay pantalla.
 
 **Correr el agente con una cuenta real de X necesita autorización escrita de la Dirección:** con las llaves de la app puestas llama a X por su cuenta. Preguntar qué cuenta entró cuesta hasta US$ 0,03 por conexión, y comprobar retiros no tiene tope: unas 36 veces por permiso en 7 días, cerca de US$ 0,36 en el peor caso.
 
 **Llaves de la app:** `VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, las dos o ninguna. Sin ellas el agente lo avisa una vez al arrancar, no renueva y lee con el acceso mientras viva.
+
+**Rutas** (`src/app/api/x/`; lo de cada pedido lo arma `src/conexion-x/servidor.ts`):
+
+| Ruta | Qué hace | Quién | Sesión |
+|---|---|---|---|
+| `POST empezar` | Guarda el intento y entrega la dirección de X | Cualquiera del cliente | Renueva |
+| `GET retorno` | Canjea, guarda y responde 303 a `/conectar-x` | Quien empezó, con la misma sesión | Renueva |
+| `POST confirmar` | Deja la cuenta conectada | Solo quien empezó | Renueva |
+| `POST rechazar` | Retira una conexión a medias (`identificando` o `por_confirmar`) | Solo quien empezó | Renueva |
+| `POST retirar` | Desconecta una cuenta vigente | Cualquiera del cliente | Renueva |
+| `GET estado` | Lo que muestra la pantalla, en solo lectura | Cualquiera del cliente | No renueva |
+
+- Los POST rechazan en este orden: configuración (503), origen (403), forma (400), cupo (429) y sesión. Del navegador solo entra un `id`, que tiene que ser uuid. Sin sesión o sin cliente elegido: «sin_sesion».
+- El candado de cabeceras prohíbe usar la dirección del pedido; la única excepción es leer la consulta del retorno (`new URL(request.url).searchParams`), en `src/conexion-x/consulta-del-pedido.ts`: ese archivo no puede tener nada más y solo lo importa `src/conexion-x/servidor.ts`.
+- Un retorno sin exactamente un `state` con la forma que genera «empezar» responde `no_vale` sin tocar la base ni la sesión.
+- Un pedido que vence su plazo (10 s; el retorno, 2 min) queda anotado como avería, y también si falla después.
+- `next dev` no registra la dirección del retorno (`logging.incomingRequests` en `next.config.ts`).
+- El retorno llega desde X, sin `Origin`: lo protegen el `state` de un solo uso y la sesión. Su aviso sale de una lista cerrada (`AvisoRetorno`) y todas sus respuestas llevan `Cache-Control: no-store` y `Referrer-Policy: no-referrer`. Pasados 2 minutos va sin aviso y el canje sigue.
+- Cupos propios, de 8 cada uno: el retorno (2 min) y las demás rutas (10 s).
+- La sesión se vuelve a validar **dentro de la transacción que guarda el canje**: si se cerró o cambió de cliente, no se guarda y se retira en X.
+- La web necesita `VIGIA_X_ID_CLIENTE`, `VIGIA_X_SECRETO_CLIENTE`, la clave maestra y `VIGIA_CICLO_X_DIA`. Sin cualquiera de ellas, o con una mal escrita o que no abra, `empezar` responde «sin_configurar»; la web arranca igual, y mirar el estado y desconectar siguen funcionando.
+
+**Encendido en la web:** poner las llaves de la app en la web permite conectar cuentas reales y necesita **autorización escrita de la Dirección**. Antes de atender clientes falta además la comprobación de la clave maestra.
+
+**Despliegue de las rutas:**
+- X exige que la dirección de retorno (`VIGIA_ORIGEN` + `/api/x/retorno`) coincida exactamente con la registrada en la app. La Dirección la registra antes de conectar.
+- El proxy **no registra** esa dirección (lleva el código y el `state`) ni corta el pedido antes de 2 minutos.
 
 **Estados:** `canjeando` → `identificando` → `por_confirmar` → `vigente` → `por_retirar` → `cerrada`. Los pasos y motivos de cada rol están en `TRANSICIONES`; un disparador exige lo mismo en la base. Una conexión abierta por cliente. Solo confirma quien empezó, y la primera cuenta confirmada queda fija: cambiarla es `x:cambiar-cuenta`.
 
@@ -373,7 +400,7 @@ Al desplegar la 0053: parar el agente, migrar, subir el código y arrancar. El a
 
 Límites del retiro:
 - La base exige que lo anotado sea coherente, no prueba que X lo haya contestado: un agente comprometido puede inventarlo, y una web comprometida puede guardar en el canje un permiso que no es el que X dio.
-- «Revisar en X» queda en la base, en la auditoría y en `conexionPara`, pero **todavía no hay pantalla que lo muestre**. La que se haga debe mostrarlo. Ojo: un retiro puede seguir pendiente hasta 7 días antes de marcarse, y una conexión confirmada después oculta la marca de la anterior.
+- «Revisar en X» queda en la base, en la auditoría y en `GET /api/x/estado`, pero **todavía no hay pantalla que lo muestre**. La que se haga debe mostrarlo. Ojo: un retiro puede seguir pendiente hasta 7 días antes de marcarse, y una conexión confirmada después oculta la marca de la anterior.
 - La regla de «después de un 2xx» la cumple el código del agente; la base no la exige.
 
 **Baja:** solo cuenta como enviado lo que pudo llegar a X (un corte por tiempo sí; sin red, no). Sin un envío no se abandona, salvo que el sobre guardado no abra (no hay qué enviar). A los 7 días se cierra con «revisar en X». `retirarParaBaja` responde `nada`, `retirada`, `revisar_en_x`, `pendiente` u `ocupada`; la base rechaza la baja si queda algo abierto o por retirar sin un envío. La hora del retiro la pone la base, y los datos del permiso (versión de la llave, permisos y horas del acceso) solo cambian junto con el permiso.
@@ -403,7 +430,7 @@ Repetirla no reenvía lo que X ya confirmó; lo no confirmado se vuelve a intent
 
 **Para quien la llame:**
 - Las piezas (almacén, cifrador, sesión, contador) son de un mismo cliente, o no se llama a X.
-- Los códigos de retiro (`retirarConexion`) y de empezar (`comprobando`) necesitan su texto de pantalla.
+- Los estados que responden las rutas (`CuerpoEmpezarX`, `CuerpoConfirmarX`, `CuerpoRetirarX`) y los avisos del retorno necesitan su texto de pantalla.
 
 **Límites:**
 - El comando de baja no sabe si el agente está apagado: dice que se revise. Con el agente apagado, un permiso en 2xx no se cierra nunca y la baja no pasa.
@@ -426,7 +453,12 @@ Repetirla no reenvía lo que X ya confirmó; lo no confirmado se vuelve a intent
 - Si el primer envío de una renovación quedó incierto y el reintento recibe un 429, se corta.
 - Los cortes del agente no se auditan hasta el cierre: la fila guarda motivo y hora, y queda el aviso en el registro.
 - El historial de `x_autorizacion` no se purga, y `iniciada_por` y `usuario_id` no tienen índice.
-- Cualquier usuario del cliente puede pedir el retiro o rechazar lo de otro, y quien confirma primero fija la cuenta. Lo decide la Fábrica.
+- Cualquier usuario del cliente puede desconectar una cuenta vigente; confirmar y rechazar, solo quien empezó. Es regla de la aplicación, no de la base.
+- La sesión se comprueba dentro de la transacción que guarda el canje, pero entre esa comprobación y confirmar la transacción quedan milisegundos. El agente identifica el permiso guardado así; si quien empezó no lo confirma, se retira al vencer, hasta unos 20 minutos después.
+- Un enlace de otro sitio al retorno, con un `state` inventado de buena forma, puede renovar la sesión por inactividad; no su tope de vida.
+- Si la sesión se cierra mientras X contesta, el permiso se retira en X pero la fila no se puede cerrar desde la web: queda «comprobando» hasta que vence (5 min) y pasa a «revisar en X».
+- «La más reciente» es la de mayor `orden`, que pone la base.
+- **Por verificar en la pantalla:** si en un iPhone, con Vigía en la pantalla de inicio, el regreso desde X llega con la misma sesión.
 - Un corte al tomar la renovación (carrera rara) no deja aviso.
 - **Por verificar contra X:** si retirar tumba toda la autorización, un retiro pendiente viejo mataría una reconexión de la misma cuenta, o la de otro cliente con esa cuenta.
 - **Por verificar contra X:** qué contesta al retirar un token que ya no vale. Si no es `revoked: true`, un retiro repetido no llega a comprobarse: cierra a «revisar en X» al vencer el acceso o a los 7 días.
@@ -555,6 +587,7 @@ La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.22 · 2027-01-01 · Desarrollo Vigía · PR 4b-2, parte C: rutas para conectar, confirmar, rechazar, desconectar y mirar el estado; la sesión se valida al guardar el canje y la web lee una fila a la vez
 > v0.21 · 2027-01-01 · Desarrollo Vigía · PR 4b-2, parte B: la baja espera el retiro de X y se niega con un permiso vivo (0053), y comandos `x:duena`, `x:cambiar-cuenta` y `x:borrar-lo-leido`
 > v0.20 · 2027-01-01 · Desarrollo Vigía · PR 4b-2, parte A: ciclo de conexiones del agente (identifica cuentas y retira permisos), cola de una fila a la vez, llave del cliente y clave maestra por separado, y plazo del apagado
 > v0.19 · 2027-01-01 · Desarrollo Vigía · PR 4c (E1-PR4c): el retiro de X dice la clase de token, guarda cada confirmación por separado (0052) y se comprueba con `users/me` antes de cerrar

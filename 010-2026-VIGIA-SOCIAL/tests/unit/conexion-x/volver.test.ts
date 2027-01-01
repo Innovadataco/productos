@@ -205,6 +205,36 @@ describe("algo falla después del canje: no queda nada vivo", () => {
     expect((await m.fila()).estado).toBe("por_retirar");
   });
 
+  test("la sesión se cierra justo antes del último guardado: se retira, no queda en «no se sabe»", async () => {
+    const { m, retorno } = await listo({ guion: [canje, revocado, revocado] });
+    let intentos = 0;
+    let viva = true;
+    // Como la puerta real: al cerrarse la sesión, la base ya no se abre.
+    const guardarCanje: AlmacenWeb["guardarCanje"] = async () => {
+      if (++intentos === 3) viva = false;
+      throw new Error("puerta cerrada");
+    };
+    const d = { ...m.depsWeb({ ...m.wa, guardarCanje, estadoDe: roto }), sesion: { ...m.sesion, sigue: async () => viva } };
+    expect(await volver(d, retorno())).toBe("sin_sesion");
+    expect(m.retirados()).toEqual(NUEVOS);
+  });
+
+  test("lo guardado justo al cerrarse la sesión no se usa sin confirmar y se retira al vencer", async () => {
+    const { m, retorno } = await listo({ guion: [canje] });
+    let viva = true;
+    const sesion = { ...m.sesion, sigue: async () => viva };
+    const guardarCanje: AlmacenWeb["guardarCanje"] = async (id, p) => {
+      const r = await m.wa.guardarCanje(id, p);
+      viva = false;
+      return r;
+    };
+    expect(await volver({ ...m.depsWeb({ ...m.wa, guardarCanje }), sesion }, retorno())).toBeNull();
+    expect(await m.ag.vigente()).toBeNull();
+    m.avanzar(A.identificarMs);
+    await m.ag.apartarVencidas();
+    expect(await m.fila()).toMatchObject({ estado: "por_retirar", motivo: "sin_respuesta" });
+  });
+
   test("el verificador de otra versión de llave no se abre ni se canjea", async () => {
     const { m, retorno } = await listo();
     const cifrador = { ...m.cifrador, version: 2 };

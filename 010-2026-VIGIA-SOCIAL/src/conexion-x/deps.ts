@@ -43,10 +43,14 @@ export interface SesionDeConexion {
   sigue(): Promise<boolean>;
 }
 
-export interface DepsWeb extends DepsComunes {
+/** Lo que basta para lo que decide una persona: sin cifrador ni llaves de la app. */
+export interface DepsPersona {
   readonly almacen: AlmacenWeb;
+  readonly sesion: SesionDeConexion;
+}
+
+export interface DepsWeb extends DepsComunes, DepsPersona {
   /** De la configuración, con la URL de retorno; `null` si falta. */
   readonly app: AppX | null;
   readonly diaDeCiclo: number | undefined;
-  readonly sesion: SesionDeConexion;
 }

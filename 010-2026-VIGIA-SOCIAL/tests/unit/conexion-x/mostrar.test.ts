@@ -26,8 +26,14 @@ describe("lo que ve la pantalla", () => {
     expect(conexionPara(null, "u1", AHORA)).toEqual({ situacion: "sin_conectar" });
   });
 
-  test.each(["canjeando", "identificando"] as const)("%s: comprobando", (estado) => {
-    expect(ver({ estado })).toEqual({ situacion: "comprobando", id: "f1", revisarEnX: false });
+  // Solo se ofrece rechazar cuando de verdad funcionaría: en «canjeando» la web no tiene ese paso.
+  test.each([
+    ["canjeando", "u1", false],
+    ["canjeando", "u2", false],
+    ["identificando", "u1", true],
+    ["identificando", "u2", false],
+  ] as const)("%s, visto por %s: comprobando y puede rechazar %s", (estado, usuario, puedeRechazar) => {
+    expect(ver({ estado }, usuario)).toEqual({ situacion: "comprobando", id: "f1", puedeRechazar, revisarEnX: false });
   });
 
   test.each([

@@ -14,6 +14,8 @@ export interface Preparacion {
 
 const URL_AUTORIZAR = "https://x.com/i/oauth2/authorize";
 const BYTES_ALEATORIOS = 32;
+// En base64url, sin relleno.
+const FORMA_DE_STATE = new RegExp(`^[A-Za-z0-9_-]{${Math.ceil((BYTES_ALEATORIOS * 4) / 3)}}$`);
 // Solo aquí se admite http: el código no sale del equipo.
 const LOCALES: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -25,6 +27,9 @@ export function exigirUrlRetorno(urlRetorno: string): void {
   const cifrada = protocol === "https:" || (protocol === "http:" && LOCALES.includes(hostname));
   if (!cifrada || username || password) throw new ErrorXConfiguracion();
 }
+
+/** Si el valor pudo salir de aquí. No dice que sea de nadie. */
+export const esStateDeAutorizacion = (valor: string): boolean => FORMA_DE_STATE.test(valor);
 
 export function prepararAutorizacion(app: AppX, d: DependenciasX): Preparacion {
   if (!app.idCliente) throw new ErrorXConfiguracion();

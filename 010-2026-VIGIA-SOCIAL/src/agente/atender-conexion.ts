@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { crearLimiteDeAvisos } from "@/agente/avisos";
 import { crearCifradorDeCliente } from "@/agente/cifrador-de-cliente";
-import { ErrorSinLlaveVigente, leerLlave, type LlaveGuardada } from "@/agente/lector-de-cliente";
+import { llaveSiHay } from "@/cifrado/llave-vigente";
 import type { Llavero } from "@/cifrado/llavero";
 import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { atenderConexiones } from "@/conexion-x/atender";
@@ -41,16 +41,6 @@ function registroDeCliente(registro: Registro, toca: Limite, cliente: string): P
       if (toca(`${cliente} ${mensaje} ${datos?.paso} ${datos?.error}`)) registro.error(mensaje, { cliente, ...datos });
     },
   };
-}
-
-/** Nula: no hay llave vigente. Un fallo de la base se propaga. */
-async function llaveSiHay(tx: Transaccion): Promise<LlaveGuardada | null> {
-  try {
-    return await leerLlave(tx);
-  } catch (error) {
-    if (error instanceof ErrorSinLlaveVigente) return null;
-    throw error;
-  }
 }
 
 /**

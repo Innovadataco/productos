@@ -10,6 +10,7 @@ import {
   EleccionRechazada,
   mirarSesion,
   RespuestaDeSesionInesperada,
+  sigueEnLaSesion,
   validarSesion,
 } from "@/db/sesion";
 import { huellaDeToken, nuevoToken } from "@/sesion/token";
@@ -228,5 +229,35 @@ describe("mirarSesion", () => {
     await expect(mirarSesion(nuevoToken(), baseCon([{ ...VIVA, usuario: null }]).db)).rejects.toBeInstanceOf(
       RespuestaDeSesionInesperada,
     );
+  });
+});
+
+describe("sigueEnLaSesion (dentro de la transacción que guarda)", () => {
+  const MISMA = { usuarioId: USUARIO, clienteId: CLIENTE };
+
+  test("la misma sesión viva, preguntando en la transacción recibida", async () => {
+    const token = nuevoToken();
+    const { db, llamadas } = baseCon([VIVA]);
+
+    expect(await sigueEnLaSesion(db, token, MISMA)).toBe(true);
+    expect(llamadas).toEqual([
+      { sql: expect.stringContaining("public.vs010_sesion_validar(?::bytea)"), valores: [huella(token)] },
+    ]);
+  });
+
+  test.each([
+    ["cerrada o inventada", []],
+    ["inactiva", [INACTIVA]],
+    ["sin cliente", [{ ...VIVA, cliente: null }]],
+    ["de otro cliente", [{ ...VIVA, cliente: uuidDe("d") }]],
+    ["de otro usuario", [{ ...VIVA, usuario: uuidDe("e") }]],
+  ])("%s: no", async (_caso, filas) => {
+    expect(await sigueEnLaSesion(baseCon(filas).db, nuevoToken(), MISMA)).toBe(false);
+  });
+
+  test("un token mal formado no llega a la base", async () => {
+    const { db, $queryRaw } = baseCon([VIVA]);
+    expect(await sigueEnLaSesion(db, "abc", MISMA)).toBe(false);
+    expect($queryRaw).not.toHaveBeenCalled();
   });
 });

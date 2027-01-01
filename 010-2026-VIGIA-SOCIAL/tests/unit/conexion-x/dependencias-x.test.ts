@@ -1,6 +1,6 @@
 /** Las dependencias de verdad de X: sobre todo, que la espera atienda la señal. */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { crearDependenciasX } from "@/agente/dependencias-x";
+import { crearDependenciasX } from "@/conexion-x/dependencias-x";
 
 describe("crearDependenciasX", () => {
   beforeEach(() => {

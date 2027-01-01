@@ -2,7 +2,7 @@
  * Con qué abre la cola de retiros los permisos de un cliente, y qué hace si la llave no abre. Una clave maestra con
  * otro valor falla igual que un sobre dañado: no se abandona nada sin que el fallo dure.
  */
-import { ErrorSinLlaveVigente, type LlaveGuardada } from "@/agente/lector-de-cliente";
+import { ErrorSinLlaveVigente, type LlaveGuardada } from "@/cifrado/llave-vigente";
 import { ErrorCifrado, ErrorClaveMaestraAusente } from "@/cifrado/errores";
 import type { Llavero } from "@/cifrado/llavero";
 import { abrirCifradorDePermiso, cifradorQueNoAbre, type CifradorDePermiso } from "@/conexion-x/cifrar-permiso";

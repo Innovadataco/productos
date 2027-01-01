@@ -39,7 +39,7 @@ export async function conSesion<T>(token: string, fn: Trabajo<T>, { base }: { re
 
 /**
  * Como `conSesion`, para lo que se pide solo: no renueva la sesión y la transacción es de solo lectura en la base, de
- * modo que ya no se puede volver a escritura. Solo podrá usarla el GET de «Ahora» (lo exige el candado del camino único).
+ * modo que ya no se puede volver a escritura. Solo la usan los GET de «Ahora» y del estado de X (lo exige el candado).
  */
 export async function conSesionSinRenovar<T>(
   token: string,

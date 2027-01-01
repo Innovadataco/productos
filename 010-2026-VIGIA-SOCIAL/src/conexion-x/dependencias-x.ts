@@ -1,4 +1,4 @@
-/** Con qué habla el conector con X en un proceso de verdad; aquí y no en `src/x/`, que no puede nombrar el `fetch` global. */
+/** Con qué habla el conector con X en un proceso de verdad (agente y web); no en `src/x/`, que no puede nombrar el `fetch` global. */
 import { randomBytes } from "node:crypto";
 import type { DependenciasX } from "@/x/transporte";
 

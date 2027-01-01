@@ -10,7 +10,8 @@ import { bloquearConexion, cambiarFila } from "@/conexion-x/base-comun";
 import { conPermiso, filaAbierta, type FilaBase } from "@/conexion-x/base-filas";
 import { AJUSTES_CONEXION, type EstadoFila } from "@/conexion-x/tipos";
 import type { Transaccion } from "@/db/con-cliente";
-import { vivasSegun } from "./apoyo/consultas-simuladas";
+import { deLaWeb, vivasSegun } from "./apoyo/consultas-simuladas";
+import { conMostrada } from "./apoyo/mostrada";
 import { CUENTA, huellas, INICIO, intento, permiso, uuid, RETIRO } from "./apoyo/escenario";
 
 const CLIENTE = uuid(501);
@@ -25,21 +26,26 @@ interface OpcionesBase {
   filas?: Fila[]; intentos?: number; tomado?: Fila; fija?: string;
   /** El cliente fijado en la transacción; nulo: ninguno. */
   fijado?: string | null;
+  sesionViva?: boolean;
 }
 
 function base(o: OpcionesBase = {}) {
   const fijado = o.fijado === undefined ? CLIENTE : o.fijado;
   const escrito: Array<{ sql: string; valores: unknown[] }> = [];
+  const leido: string[] = [];
   const anotar = (sql: string, valores: unknown[]) => {
     escrito.push({ sql: sql.replace(/\s+/g, " ").trim(), valores });
     return Promise.resolve(1);
   };
   const tx = {
-    $queryRawUnsafe: async (sql: string, ...valores: unknown[]) => vivasSegun(o.filas ?? [], sql, valores),
+    $queryRawUnsafe: async (sql: string, ...valores: unknown[]) => {
+      leido.push(sql.replace(/\s+/g, " ").trim());
+      return sql.includes("AS a ") ? vivasSegun(o.filas ?? [], sql, valores) : deLaWeb(o.filas ?? [], sql, valores);
+    },
     $queryRaw: async (partes: TemplateStringsArray, ...valores: unknown[]) => {
       const sql = partes.join("?");
       // Como con el cliente ya inactivo: la función de la base no da ninguno.
-      if (sql.includes("vs010_cliente_actual")) return [{ es: null }];
+      if (sql.includes("vs010_cliente_actual") && !sql.includes("FROM")) return [{ es: null }];
       if (sql.includes("current_setting('app.cliente_id'")) {
         return [{ es: fijado === null ? null : valores[0] === fijado }];
       }
@@ -50,7 +56,10 @@ function base(o: OpcionesBase = {}) {
       }
       if (sql.includes("count(*) FILTER")) return [{ porRetirar: 1, ocupadas: 1, revisarEnX: true }];
       if (sql.includes("DELETE FROM x_intento")) return o.tomado ? [o.tomado] : [];
-      if (sql.includes("count(*)")) return [{ n: o.intentos ?? 0 }];
+      if (sql.includes("count(*)")) {
+        leido.push(sql.replace(/\s+/g, " ").trim());
+        return [{ n: sql.includes("x_intento") ? (o.intentos ?? 0) : 0 }];
+      }
       if (sql.includes("FROM x_autorizacion")) return o.filas ?? [];
       return o.fija ? [{ id: o.fija }] : [];
     },
@@ -64,7 +73,11 @@ function base(o: OpcionesBase = {}) {
   const sentencias = (trozo: string) => escrito.filter((e) => e.sql.includes(trozo));
   return {
     tx, escrito, sentencias,
-    web: crearAlmacenWebBase(comun),
+    leido,
+    web: conMostrada(
+      crearAlmacenWebBase({ ...comun, sesionViva: async () => o.sesionViva ?? true }),
+      comun.enTransaccion,
+    ),
     agente: crearAlmacenAgenteBase(comun),
     baja: crearAlmacenBajaBase(comun),
   };
@@ -135,6 +148,59 @@ describe("la web", () => {
     expect(await porConfirmar.web.estadoDe(uuid(2))).toBe("por_confirmar");
     expect(await porConfirmar.web.estadoDe(uuid(9))).toBeNull();
     expect(await porConfirmar.web.ultima()).toMatchObject({ estado: "por_confirmar", cuenta: CUENTA });
+    expect(await porConfirmar.web.rechazar(uuid(2))).toBe(true);
+    const ajena = base({ filas: [fila("por_confirmar", { mia: false })] });
+    expect(await ajena.web.rechazar(uuid(2))).toBe(false);
+    expect(await base().web.ultima()).toBeNull();
+  });
+});
+
+describe("la web no carga el historial", () => {
+  test("cada consulta trae una fila: por id, la abierta, un conteo hasta el tope o la que se muestra", async () => {
+    const b = base({ filas: [fila("canjeando", { venceEn: en(1) })], tomado: { id: uuid(9) } });
+    await b.web.guardarIntento(intento(1));
+    await b.web.tomarIntento(huellas(1), true);
+    await b.web.guardarCanje(uuid(2), permiso("p"));
+    await b.web.cerrarCanje(uuid(2), { motivo: "permisos", revisarEnX: false });
+    await b.web.confirmar(uuid(2));
+    await b.web.rechazar(uuid(2));
+    await b.web.pedirRetiro(uuid(2), "pedido");
+    await b.web.estadoDe(uuid(2));
+    await b.web.ultima();
+    const propias = b.leido.filter((sql) => sql.includes("x_autorizacion"));
+    expect(propias.length).toBeGreaterThan(5);
+    for (const sql of propias) expect(sql).toMatch(/LIMIT (1\)?|\$\d::int\)|\?::int\))/);
+  });
+
+  test("cada lectura nombra al cliente como un valor que se calcula una vez", async () => {
+    const b = base({ filas: [fila("canjeando", { venceEn: en(1) })], tomado: { id: uuid(9) } });
+    await b.web.guardarIntento(intento(1));
+    await b.web.estadoDe(uuid(2));
+    await b.web.ultima();
+    const lecturas = b.leido.flatMap((sql) => sql.split("FROM x_autorizacion").slice(1));
+    expect(lecturas.length).toBeGreaterThan(5);
+    for (const resto of lecturas) expect(resto).toMatch(/^ WHERE cliente_id = \(SELECT vs010_cliente_actual\(\)\)/);
+  });
+
+  test("cada rama de lo que se muestra trae una fila", async () => {
+    const b = base();
+    await b.web.ultima();
+    const ramas = b.leido.find((sql) => sql.includes("UNION ALL"))!.split("UNION ALL");
+    expect(ramas).toHaveLength(3);
+    for (const rama of ramas.slice(0, 2)) expect(rama.trimEnd()).toMatch(/LIMIT 1\)$/);
+    expect(ramas[2]).toMatch(/LIMIT 1\)\s*\) AS f /);
+  });
+
+  test("el tope por hora cuenta solo hasta él", async () => {
+    const b = base();
+    await b.web.guardarIntento(intento(1));
+    expect(b.leido.find((sql) => sql.includes("AS recientes"))).toContain("LIMIT ?::int) AS recientes");
+  });
+
+  test("con la sesión cambiada, el canje no se escribe", async () => {
+    const b = base({ filas: [fila("canjeando", { venceEn: en(1) })], sesionViva: false });
+    expect(await b.web.guardarCanje(uuid(2), permiso("p"))).toBe(false);
+    expect(b.sentencias("UPDATE")).toEqual([]);
   });
 });
 

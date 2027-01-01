@@ -11,6 +11,7 @@ import { volver } from "@/conexion-x/volver";
 import { ACCESO, CODIGO, HORAS_2, RENOVACION, TOKEN_SESION } from "./apoyo/montaje";
 import { crearMundo } from "./apoyo/mundo";
 import { empezado } from "./apoyo/retorno";
+import type { AlmacenWebDePrueba } from "./apoyo/escenario";
 
 type Mundo = ReturnType<typeof crearMundo>;
 const textos = (v: unknown) => [JSON.stringify(v) ?? "", inspect(v, { depth: 8 })];
@@ -39,7 +40,7 @@ async function recorrer(falla?: "guardarCanje" | "guardarRenovacion" | "guardarC
   salidas.push(await m.leer().catch((e: unknown) => e));
   m.avanzar(HORAS_2 - 10 * 60_000);
   salidas.push(await m.leer().catch((e: unknown) => e));
-  const ultima = await m.web.almacen.ultima();
+  const ultima = await (m.web.almacen as AlmacenWebDePrueba).ultima();
   salidas.push(ultima, conexionPara(ultima, m.a.usuarios[0], m.lectura.ciclo.ahora()));
   salidas.push(await m.web.almacen.pedirRetiro(id, "pedido"));
   await atenderConexiones(agente);

@@ -357,6 +357,33 @@ describe("quién usa la sesión sin renovarla", () => {
   });
 });
 
+const ESTADO_DE_X = "src/app/api/x/estado/route.ts";
+
+describe("la segunda ruta que no renueva: el estado de X", () => {
+  const importa = 'import { conSesionSinRenovar } from "@/db/con-sesion";';
+  const RENUEVA_X = /la ruta del estado de X no puede importar lo que renueva la sesión/;
+  const LA_DE_X = /importa la ruta del estado de X/;
+
+  test.each<Caso>([
+    ["una tercera ruta", "src/app/api/x/empezar/route.ts", importa, SIN_RENOVAR],
+    ["un vecino de la ruta", "src/app/api/x/estado/apoyo.ts", importa, SIN_RENOVAR],
+    ["la ruta con conSesion", ESTADO_DE_X, 'import { conSesion } from "@/db/con-sesion";', RENUEVA_X],
+    ["la ruta con lo de los POST", ESTADO_DE_X, 'import { pedir } from "@/conexion-x/servidor";', RENUEVA_X],
+    ["la ruta con la comprobación que renueva", ESTADO_DE_X, 'import { sigueEnLaSesion } from "@/db/sesion";', RENUEVA_X],
+    ["la ruta importada desde otra", "src/app/api/otra/route.ts", 'export { GET as POST } from "../x/estado/route";', LA_DE_X],
+  ])("ve %s", exigirUnProblema);
+
+  test("admite su GET", () => {
+    expect(revisar(ESTADO_DE_X, `${importa}\nexport const GET = async () => new Response();`)).toEqual([]);
+  });
+
+  test("no exporta otro método", () => {
+    expect(revisar(ESTADO_DE_X, "export async function POST() {}")).toEqual([
+      expect.objectContaining({ motivo: expect.stringMatching(SOLO_GET) }),
+    ]);
+  });
+});
+
 describe("quién mira la sesión y nombra su función", () => {
   const importa = 'import { mirarSesion } from "@/db/sesion";';
 
@@ -385,7 +412,7 @@ describe("quién mira la sesión y nombra su función", () => {
   });
 
   test("las listas son las acordadas", () => {
-    expect(AUTORIZADOS_DE_SIN_RENOVAR).toEqual([RUTA_DE_AHORA]);
+    expect(AUTORIZADOS_DE_SIN_RENOVAR).toEqual([RUTA_DE_AHORA, ESTADO_DE_X]);
     expect(AUTORIZADOS_DE_MIRAR_SESION).toEqual(["src/db/con-sesion.ts"]);
     expect(AUTORIZADOS_DE_NOMBRAR_SESION_MIRAR).toEqual(["src/db/sesion.ts"]);
   });
@@ -417,4 +444,23 @@ describe("el src/ real", () => {
   test("cumple el camino único", () => {
     expect(problemasDeCaminoUnico(archivos)).toEqual([]);
   }, PLAZO_DE_TODO_SRC_MS);
+});
+
+describe("lo común de las rutas de X tampoco renueva la sesión", () => {
+  const COMUN = "src/conexion-x/servidor-comun.ts";
+
+  test.each([
+    'import { conSesion } from "@/db/con-sesion";',
+    'import { validarSesion } from "@/db/sesion";',
+    'import { sigueEnLaSesion } from "@/db/sesion";',
+    'import { verSesion } from "@/acceso/sesion";',
+    'import { postEmpezar } from "./servidor";',
+  ])("rechaza %s", (contenido) => {
+    expect(revisar(COMUN, contenido)).toHaveLength(1);
+  });
+
+  test("admite lo que no renueva y sus propias exportaciones", () => {
+    const contenido = 'import { SesionInvalida } from "@/db/con-sesion";\nexport const a = SesionInvalida;';
+    expect(revisar(COMUN, contenido)).toEqual([]);
+  });
 });

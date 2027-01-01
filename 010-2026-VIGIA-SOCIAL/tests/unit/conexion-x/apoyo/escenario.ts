@@ -3,6 +3,7 @@
  * entera, marcar dueña) lo da la fábrica.
  */
 import { afterEach, beforeEach, expect } from "vitest";
+import type { FilaVisible } from "@/conexion-x/tipos";
 import type { AlmacenAgente, AlmacenWeb, Huellas, IntentoNuevo, PermisoCifrado, ResultadoDeRetiro } from "@/conexion-x/almacen";
 import { SIN_CONSTANCIA, type Constancia } from "@/conexion-x/constancia";
 import type { AlmacenBaja } from "@/conexion-x/baja";
@@ -10,6 +11,9 @@ import type { MotivoX } from "@/conexion-x/contrato";
 import { AJUSTES_CONEXION, type AjustesConexion, type CuentaX, type EstadoFila } from "@/conexion-x/tipos";
 import { PERMISOS, type Permiso } from "@/x/permisos";
 import type { Sobre } from "@/cifrado/sobre";
+
+/** La de producción más `ultima`, que en la base es `leerMostrada`. */
+export type AlmacenWebDePrueba = AlmacenWeb & { ultima(): Promise<FilaVisible | null> };
 
 /** Todas las columnas de `x_autorizacion`. */
 export interface FilaCompleta {
@@ -58,7 +62,8 @@ export interface ClienteDePrueba {
  */
 export interface EscenarioDeConexion {
   readonly clientes: readonly [ClienteDePrueba, ClienteDePrueba];
-  web(clienteId: string, usuarioId: string): AlmacenWeb;
+  /** `sesionViva` es lo que el guardado del canje pregunta antes de escribir; sin él, sí. */
+  web(clienteId: string, usuarioId: string, sesionViva?: () => Promise<boolean>): AlmacenWebDePrueba;
   agente(clienteId: string): AlmacenAgente;
   /** Lo que la baja del cliente hace como migrador. */
   baja(clienteId: string): AlmacenBaja;
@@ -134,10 +139,10 @@ export interface Montado extends EscenarioDeConexion {
   avanzar(ms: number): void;
   /** La web y el agente del cliente A, con quien empieza. */
   readonly web: EscenarioDeConexion["web"];
-  readonly wa: AlmacenWeb;
+  readonly wa: AlmacenWebDePrueba;
   readonly ag: AlmacenAgente;
   /** Instancias nuevas del cliente A, para competir. */
-  otraWeb(): AlmacenWeb;
+  otraWeb(): AlmacenWebDePrueba;
   otroAgente(): AlmacenAgente;
   fila(n?: number): Promise<FilaCompleta>;
   canjeando(n: number): Promise<string>;
@@ -146,7 +151,7 @@ export interface Montado extends EscenarioDeConexion {
   conectada(n: number): Promise<string>;
 }
 
-function pasos(e: EscenarioDeConexion, wa: AlmacenWeb, ag: AlmacenAgente, ahora: () => Date) {
+function pasos(e: EscenarioDeConexion, wa: AlmacenWebDePrueba, ag: AlmacenAgente, ahora: () => Date) {
   const canjeando = async (n: number) => {
     expect(await wa.guardarIntento(intento(n))).toBe("guardado");
     expect(await wa.tomarIntento(huellas(n), true)).toMatchObject({ id: uuid(n) });
