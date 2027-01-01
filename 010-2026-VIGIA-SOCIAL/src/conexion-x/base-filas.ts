@@ -38,7 +38,7 @@ export interface FilaBase extends FilaDeConstancia {
 
 /**
  * El sobre se lee como texto: hay objetos JSON (un número que no cabe, demasiado hondo) que el conector no convierte,
- * y lanzaría la consulta entera, con todas las filas del cliente.
+ * y lanzaría la consulta entera: esa fila taparía la cola del cliente.
  */
 function leerSobre(guardado: unknown): Sobre | null {
   if (typeof guardado !== "string") return (guardado ?? null) as Sobre | null;
@@ -49,7 +49,7 @@ function leerSobre(guardado: unknown): Sobre | null {
   }
 }
 
-const consultarVivas = (tx: Transaccion, clienteId: string) => tx.$queryRaw<FilaBase[]>`
+const SELECCION = `
   SELECT a.id::text AS id, a.estado, a.motivo, a.permiso_sobre::text AS "permisoSobre", a.llave_version AS "llaveVersion",
     a.permisos, a.acceso_vence_en AS "accesoVenceEn", a.acceso_emitido_en AS "accesoEmitidoEn",
     a.token_version AS "tokenVersion", a.cuenta_x_id AS "cuentaId", a.cuenta_usuario AS "cuentaUsuario",
@@ -64,11 +64,50 @@ const consultarVivas = (tx: Transaccion, clienteId: string) => tx.$queryRaw<Fila
     a.retiro_comprobacion_en AS "retiroComprobacionEn", a.retiro_comprobacion_estado::int AS "retiroComprobacionEstado",
     EXISTS (SELECT 1 FROM x_cuenta AS c WHERE c.cliente_id = a.cliente_id AND c.cuenta_x_id = a.cuenta_x_id
       AND c.es_duena) AS "esDuena"
-  FROM x_autorizacion AS a WHERE a.cliente_id = ${clienteId}::text::uuid AND a.estado <> 'cerrada' ORDER BY a.orden`;
+  FROM x_autorizacion AS a WHERE a.cliente_id = $1::text::uuid AND a.estado <> 'cerrada'`;
 
-/** Las del cliente que no están cerradas, en el orden en que se crearon. */
-export const filasVivas = async (tx: Transaccion, clienteId: string): Promise<FilaBase[]> =>
-  (await consultarVivas(tx, clienteId)).map((f) => ({ ...f, permisoSobre: leerSobre(f.permisoSobre) }));
+/**
+ * Siempre una sola fila: quien pueda crear miles no debe trabar la cola ni la baja. `condicion` es texto fijo de este
+ * archivo; lo variable va en `valores`.
+ */
+async function primeraViva(
+  tx: Transaccion,
+  clienteId: string,
+  { condicion, orden = " ORDER BY a.orden" }: { readonly condicion: string; readonly orden?: string },
+  ...valores: string[]
+): Promise<FilaBase | undefined> {
+  const sql = `${SELECCION} AND ${condicion}${orden} LIMIT 1`;
+  const [fila] = await tx.$queryRawUnsafe<FilaBase[]>(sql, clienteId, ...valores);
+  return fila && { ...fila, permisoSobre: leerSobre(fila.permisoSobre) };
+}
+
+/** A lo sumo hay una (índice único parcial): sin ordenar, se llega a ella por ese índice. */
+export const filaAbierta = (tx: Transaccion, clienteId: string) =>
+  primeraViva(tx, clienteId, {
+    condicion: "a.estado IN ('canjeando', 'identificando', 'por_confirmar', 'vigente')",
+    orden: "",
+  });
+
+/** La más antigua por retirar sin turno ajeno ni espera. */
+export const filaPorRetirar = (tx: Transaccion, clienteId: string, ahora: Date) =>
+  primeraViva(
+    tx,
+    clienteId,
+    {
+      condicion: `a.estado = 'por_retirar' AND (a.turno_vence_en IS NULL OR a.turno_vence_en <= $2::text::timestamptz)
+    AND (a.proximo_en IS NULL OR a.proximo_en <= $2::text::timestamptz)`,
+    },
+    ahora.toISOString(),
+  );
+
+export const filaPorId = (tx: Transaccion, clienteId: string, id: string) =>
+  primeraViva(tx, clienteId, { condicion: "a.id = $2::text::uuid" }, id);
+
+export const filaEnTurno = (tx: Transaccion, clienteId: string, turno: string) =>
+  primeraViva(tx, clienteId, { condicion: "a.turno_id = $2::text::uuid" }, turno);
+
+export const filaConTurnoAplicado = (tx: Transaccion, clienteId: string, turno: string) =>
+  primeraViva(tx, clienteId, { condicion: "a.turno_aplicado = $2::text::uuid" }, turno);
 
 /**
  * Nunca lanza: dentro de una toma desharía el turno, la misma fila volvería a salir primero y la cola del cliente no

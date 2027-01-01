@@ -2,7 +2,9 @@
 import type { Transaccion } from "@/db/con-cliente";
 import type { AlmacenAgente, Corte, FilaConPermiso } from "./almacen";
 import { cambiarFila, conBloqueo, exigirPermisos, type Cambios, type DepsBaseX } from "./base-comun";
-import { conPermiso, filasVivas, type FilaBase } from "./base-filas";
+import {
+  conPermiso, filaAbierta, filaConTurnoAplicado, filaEnTurno, filaPorId, filaPorRetirar, type FilaBase,
+} from "./base-filas";
 import { columnasDeConstancia, finDeRetiro } from "./constancia";
 import type { MotivoX } from "./contrato";
 import { esperaDeRenovacion, pasoDeRenovacion, quedaDudaEnX, trasIntento, volverARenovar } from "./renovacion";
@@ -43,15 +45,15 @@ const cerrar = (tx: Transaccion, f: FilaBase, motivo: MotivoX, revisarEnX: boole
 /** La vuelve a leer con el turno puesto. */
 async function tomar(d: DepsAlmacenAgente, tx: Transaccion, f: FilaBase, turno: string, cambios: Cambios) {
   await cambiarFila(tx, f, { ...cambios, turno_id: turno, turno_vence_en: despues(d, d.ajustes.turnoMs) });
-  const tomada = (await filasVivas(tx, d.clienteId)).find((x) => x.id === f.id);
+  const tomada = await filaPorId(tx, d.clienteId, f.id);
   return tomada ? conPermiso(tomada) : null;
 }
 
-const enTurno = async (d: DepsAlmacenAgente, tx: Transaccion, turno: string) =>
-  (await filasVivas(tx, d.clienteId)).find((f) => f.turnoId === turno);
-
-const vigenteDe = async (d: DepsAlmacenAgente, tx: Transaccion) =>
-  (await filasVivas(tx, d.clienteId)).find((f) => f.estado === "vigente");
+/** La vigente es la abierta, si está en ese estado. */
+const vigenteDe = async (d: DepsAlmacenAgente, tx: Transaccion) => {
+  const abierta = await filaAbierta(tx, d.clienteId);
+  return abierta?.estado === "vigente" ? abierta : undefined;
+};
 
 type Renovacion = Pick<AlmacenAgente, "vigente" | "tomarRenovacion" | "guardarRenovacion" | "terminarRenovacion">;
 
@@ -68,13 +70,14 @@ const tomarRenovacion = (d: DepsAlmacenAgente) => (turno: string, id: string, ve
 const guardarRenovacion = (d: DepsAlmacenAgente): Renovacion["guardarRenovacion"] => async (turno, p) => {
   exigirPermisos(p);
   return conBloqueo(d, async (tx) => {
-    const filas = await filasVivas(tx, d.clienteId);
-    const ya = filas.find((x) => x.turnoAplicado === turno);
+    const ya = await filaConTurnoAplicado(tx, d.clienteId, turno);
     if (ya && (ya.estado === "vigente" || ya.estado === "por_retirar")) {
       return { estado: ya.estado, pudoSobrar: ya.permisoSobrante };
     }
-    const f = filas.find((x) => x.turnoId === turno && x.renovacionEnvios > 0);
-    if (!f || (f.estado !== "vigente" && f.estado !== "por_retirar")) return { estado: "turno_perdido" as const };
+    const f = await filaEnTurno(tx, d.clienteId, turno);
+    if (!f || f.renovacionEnvios === 0 || (f.estado !== "vigente" && f.estado !== "por_retirar")) {
+      return { estado: "turno_perdido" as const };
+    }
     const pudoSobrar = f.renovacionEnvios > 1;
     await soltar(tx, f, {
       permiso_sobre: p.sobre, llave_version: p.llaveVersion, acceso_vence_en: p.accesoVenceEn, permisos: p.permisos,
@@ -87,7 +90,7 @@ const guardarRenovacion = (d: DepsAlmacenAgente): Renovacion["guardarRenovacion"
 
 const terminarRenovacion = (d: DepsAlmacenAgente): Renovacion["terminarRenovacion"] => (turno, desenlace) =>
   conBloqueo(d, async (tx): Promise<Corte | undefined> => {
-    const f = await enTurno(d, tx, turno);
+    const f = await filaEnTurno(tx, d.clienteId, turno);
     if (!f || f.renovacionEnvios === 0) return;
     const r = trasIntento(f.renovacionEnvios, desenlace);
     if (r.accion === "cortar") {
@@ -111,16 +114,15 @@ const terminarRenovacion = (d: DepsAlmacenAgente): Renovacion["terminarRenovacio
     await soltar(tx, f, { renovacion_envios: r.envios, renovacion_rechazos: rechazos, proximo_en });
   });
 
+/** Solo vencen las abiertas, y hay a lo sumo una. */
 async function apartarPorPlazo(d: DepsAlmacenAgente, tx: Transaccion): Promise<Corte[]> {
-  const movidas: Corte[] = [];
-  for (const f of (await filasVivas(tx, d.clienteId)).filter((x) => vencida(x.venceEn, d.ahora()))) {
-    const porVencer = pasoPorVencimiento(f.estado);
-    if (!porVencer) continue;
-    if (porVencer.a === "cerrada") await cerrar(tx, f, porVencer.motivo, true);
-    else await cambiarFila(tx, f, { estado: porVencer.a, motivo: porVencer.motivo });
-    movidas.push({ id: f.id, motivo: porVencer.motivo });
-  }
-  return movidas;
+  const f = await filaAbierta(tx, d.clienteId);
+  if (!f || !vencida(f.venceEn, d.ahora())) return [];
+  const porVencer = pasoPorVencimiento(f.estado);
+  if (!porVencer) return [];
+  if (porVencer.a === "cerrada") await cerrar(tx, f, porVencer.motivo, true);
+  else await cambiarFila(tx, f, { estado: porVencer.a, motivo: porVencer.motivo });
+  return [{ id: f.id, motivo: porVencer.motivo }];
 }
 
 const apartarVencidas = (d: DepsAlmacenAgente) => () =>
@@ -128,16 +130,15 @@ const apartarVencidas = (d: DepsAlmacenAgente) => () =>
     await tx.$executeRaw`DELETE FROM x_intento WHERE cliente_id = ${d.clienteId}::text::uuid
       AND vence_en <= ${d.ahora().toISOString()}::text::timestamptz`;
     const movidas = await apartarPorPlazo(d, tx);
-    const agotada = (f: FilaBase) =>
-      f.estado === "identificando" && f.intentos >= d.ajustes.intentosIdentificar && libre(d, f);
-    for (const f of (await filasVivas(tx, d.clienteId)).filter(agotada)) {
-      await retirar(d, tx, f, "no_se_supo_la_cuenta");
-      movidas.push({ id: f.id, motivo: "no_se_supo_la_cuenta" });
+    const agotada = await filaAbierta(tx, d.clienteId);
+    if (agotada?.estado === "identificando" && agotada.intentos >= d.ajustes.intentosIdentificar && libre(d, agotada)) {
+      await retirar(d, tx, agotada, "no_se_supo_la_cuenta");
+      movidas.push({ id: agotada.id, motivo: "no_se_supo_la_cuenta" });
     }
-    for (const f of await filasVivas(tx, d.clienteId)) {
-      if (f.estado !== "vigente" || paso(d, f) !== "cortar") continue;
-      await cortar(d, tx, f);
-      movidas.push({ id: f.id, motivo: "renovacion_incierta" });
+    const vigente = await vigenteDe(d, tx);
+    if (vigente && paso(d, vigente) === "cortar") {
+      await cortar(d, tx, vigente);
+      movidas.push({ id: vigente.id, motivo: "renovacion_incierta" });
     }
     return movidas;
   });
@@ -147,9 +148,9 @@ type Identificacion = Pick<AlmacenAgente, "tomarIdentificacion" | "guardarCuenta
 const tomarIdentificacion = (d: DepsAlmacenAgente) => (turno: string) =>
   conBloqueo(d, async (tx) => {
     await apartarPorPlazo(d, tx);
-    const filas = await filasVivas(tx, d.clienteId);
-    const f = filas.find((x) => x.estado === "identificando" && libre(d, x) && sinEspera(d, x));
-    if (!f || f.intentos >= d.ajustes.intentosIdentificar) return null;
+    const f = await filaAbierta(tx, d.clienteId);
+    if (f?.estado !== "identificando" || !libre(d, f) || !sinEspera(d, f)) return null;
+    if (f.intentos >= d.ajustes.intentosIdentificar) return null;
     return tomar(d, tx, f, turno, { intentos: f.intentos + 1 });
   });
 
@@ -157,7 +158,7 @@ const guardarCuenta = (d: DepsAlmacenAgente): Identificacion["guardarCuenta"] =>
   if (!CUENTA_X.test(cuenta.id)) throw new RangeError("El id de la cuenta de X no es válido.");
   return conBloqueo(d, async (tx) => {
     await apartarPorPlazo(d, tx);
-    const f = await enTurno(d, tx, turno);
+    const f = await filaEnTurno(tx, d.clienteId, turno);
     if (!f || f.estado !== "identificando") {
       if (f?.estado === "por_retirar" && f.renovacionEnvios === 0) await soltar(tx, f);
       return "turno_perdido" as const;
@@ -180,7 +181,7 @@ const terminarIdentificacion =
   (d: DepsAlmacenAgente): Identificacion["terminarIdentificacion"] =>
   (turno, fallo, volverEn) =>
     conBloqueo(d, async (tx) => {
-      const f = await enTurno(d, tx, turno);
+      const f = await filaEnTurno(tx, d.clienteId, turno);
       // Con envíos sin resolver el turno es de una renovación, no de esto.
       if (!f || f.renovacionEnvios > 0) return;
       if (f.estado === "por_retirar") return void (await soltar(tx, f));
@@ -198,8 +199,7 @@ type Retiro = Pick<AlmacenAgente, "tomarRetiro" | "terminarRetiro">;
 
 const tomarRetiro = (d: DepsAlmacenAgente) => (turno: string) =>
   conBloqueo(d, async (tx) => {
-    const filas = await filasVivas(tx, d.clienteId);
-    const f = filas.find((x) => x.estado === "por_retirar" && libre(d, x) && sinEspera(d, x));
+    const f = await filaPorRetirar(tx, d.clienteId, d.ahora());
     if (!f) return null;
     const intentos = f.intentos + 1;
     return tomar(d, tx, f, turno, { intentos, proximo_en: despues(d, esperaDeRetiro(intentos, d.ajustes)) });
@@ -207,7 +207,7 @@ const tomarRetiro = (d: DepsAlmacenAgente) => (turno: string) =>
 
 const terminarRetiro = (d: DepsAlmacenAgente): Retiro["terminarRetiro"] => (turno, resultado) =>
   conBloqueo(d, async (tx): Promise<Corte | undefined> => {
-    const f = await enTurno(d, tx, turno);
+    const f = await filaEnTurno(tx, d.clienteId, turno);
     if (!f || f.estado !== "por_retirar" || !f.motivo || !f.retiroPedidoEn) return;
     const intentado = resultado.clase === "intentado" ? resultado : null;
     const cuenta = {

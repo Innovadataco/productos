@@ -7,7 +7,7 @@ El producto (contexto, plan, boceto, inventario de funciones y estado) vive en l
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
 - `web`: Next.js en `src/app/`. Ruta pública `GET /api/salud` → `{estado, version}`, sin caché.
-- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Corre los ciclos de borrar, leer y clasificar (ver «Los ciclos del agente»).
+- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Corre los ciclos de borrar, leer, clasificar y conexiones (ver «Los ciclos del agente»).
 
 Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`), `APP_VERSION` (`local`), la duración de la sesión (`VIGIA_SESION_VIDA_MIN` y `VIGIA_SESION_INACTIVIDAD_MIN`, ver «Sesión»), `VIGIA_RP_ID` y `VIGIA_ORIGEN`, que no tienen omisión (ver «Llaves de acceso»), y las llaves de la app de X (`VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, sin omisión; ver «Conexión con X»). Contenedores con nombre `vs-010-*`.
 
@@ -305,6 +305,7 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 | Borrar | 1 minuto, a cada cliente activo: en pausa, sin permiso o sin conectar también | Borra lo vencido y corta su análisis; quita el de una publicación que ya no está sin haber vencido (red: olvidar ya lo borra en el momento); encola lo que una lectura caída dejó; pasa lo viejo a totales | Solo la base |
 | Leer | Mira cada 5 s a quién le toca (`intervalo_lectura_min` de cada cliente); cuatro a la vez, sin esperar a las que siguen en curso, con 4 minutos de plazo | Lee X y encola lo recién leído | Conexión con X, `VIGIA_CICLO_X_DIA` y la clave maestra |
 | Clasificar | Mira cada 5 s | Clasifica la cola | Conexión con X, `VIGIA_IA_URL` (aunque sea con el valor de omisión) y la clave maestra |
+| Conexiones | Mira cada 5 s, cuatro clientes a la vez, sin esperar a los que siguen en curso; cada ronda deja de tomar trabajo a los 60 s | Aparta lo vencido, pregunta qué cuenta entró y retira permisos (`atenderConexiones`) | La clave maestra. Sin las llaves de la app o sin un día de ciclo válido corre igual, pero una conexión recién hecha se descarta y pasa a retiro; sin las llaves, los retiros esperan |
 
 - **La conexión con X** (`src/agente/conexion.ts`) arma la pieza del permiso en cada lectura, con la llave que el lector acaba de leer, y no la guarda. Ningún cliente se lee sin una autorización vigente.
 - **Un cliente colgado no frena a los demás:** vencido el plazo suelta su cupo y sigue marcado en curso, así que nunca se le lee dos veces a la vez. Al apagarse se espera lo que esté en curso, dentro de los 25 s. Si no se pudo preparar la lectura, o el turno estaba ocupado o se perdió, se reintenta al minuto; sin permiso, en el siguiente intervalo.
@@ -314,7 +315,7 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 
 **Los ciclos son independientes** (`crearCiclo`): uno que falla o se cuelga no detiene a los demás. Al apagarse espera hasta 25 s lo que esté en curso y suelta lo tomado; si no alcanza, el turno vence y esa mención paga.
 
-**Orden del apagado:** parar los ciclos (25 s), esperar los permisos a medias (`reposo()`, hasta 150 s más: 15 s de X, 26 s de esperas entre reintentos de guardado y hasta 20 s de socket en cada intento), desconectar de la base (5 s) y salir. Vencidos los 150 s se anota y se sale: puede haberse perdido un permiso. **El servicio del agente necesita `stop_grace_period` de 3 minutos** cuando tenga contenedor. Una segunda señal solo avisa de que puede haber un permiso a medio guardar; la tercera termina el proceso sin esperar.
+**Orden del apagado:** parar los ciclos (25 s), esperar los permisos a medias (`reposo()`, hasta 240 s más), desconectar de la base (5 s) y salir. Lo más largo es retirar un permiso: 128 s de envíos, esperas y comprobación en X, y hasta 20 s de socket en cada una de sus cuatro operaciones con la base (208 s). Vencidos los 240 s se anota y se sale: puede haberse perdido un permiso. **El servicio del agente necesita `stop_grace_period` de 5 minutos** cuando tenga contenedor. Una segunda señal solo avisa de que puede haber un permiso a medio guardar; la tercera termina el proceso sin esperar.
 
 **Un mensaje no frena la cola:**
 - Una sola llamada al modelo a la vez y una mención por cliente en cada ronda. Primero las que nunca fallaron y, entre ellas, la más nueva.
@@ -341,7 +342,9 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 - La baja borra las tres tablas o no se confirma. `vs010_analisis_borrar` (solo el migrador) borra filas y totales, y deja la persona.
 
 ## Conexión con X
-La autorización de cada cliente está en `src/conexion-x/`. El agente ya la usa para **entregar y renovar** el permiso al leer. La web solo consulta qué cuenta está conectada, para «Ahora». **Todavía nada llama** a lo demás: faltan las rutas, los comandos y el ciclo que identifica cuentas y retira permisos (`atenderConexiones`).
+La autorización de cada cliente está en `src/conexion-x/`. El agente la usa para **entregar y renovar** el permiso al leer, y para **identificar cuentas y retirar permisos** (ciclo de conexiones). La web solo consulta qué cuenta está conectada, para «Ahora». **Nadie puede conectar una cuenta todavía:** faltan las rutas y los comandos.
+
+**Correr el agente con una cuenta real de X necesita autorización escrita de la Dirección:** con las llaves de la app puestas llama a X por su cuenta. Preguntar qué cuenta entró cuesta hasta US$ 0,03 por conexión, y comprobar retiros no tiene tope: unas 36 veces por permiso en 7 días, cerca de US$ 0,36 en el peor caso.
 
 **Llaves de la app:** `VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, las dos o ninguna. Sin ellas el agente lo avisa una vez al arrancar, no renueva y lee con el acceso mientras viva.
 
@@ -381,22 +384,23 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 
 **Para quien la llame (segunda parte):**
 - Las piezas (almacén, cifrador, sesión, contador) son de un mismo cliente, o no se llama a X.
-- El bucle corre `atenderConexiones` por cliente activo y el borrado de vencidos cada minuto.
 - `cliente:baja` llama a `retirarParaBaja` antes, se niega con retiros sin confirmar salvo `--aunque-x-no-responda` y avisa «revisar en X».
 - `cliente:baja` consulta además las filas **cerradas con `revisar_en_x`**: si no, al repetirla diría `nada` con algo por revisar en X.
 - `x:cambiar-cuenta` y `x:borrar-lo-leido` toman los bloqueos en este orden: `vs010:lectura`, `vs010:analisis` y `vs010:conexion-x`.
-- Si la llave del cliente no abre, `abrirCifradorDePermiso` lanza y la cola no corre: quien la arma lo trata como `no_abre`.
-- La cola lee una fila a la vez, sin cargar todas, con una prueba de volumen. No necesita migración.
 - Los códigos de retiro (`retirarConexion`) y de empezar (`comprobando`) necesitan su texto de pantalla.
 
 **Límites:**
 - Hoy la baja, con un envío que X no confirmó, borra el permiso sin pedirlo (queda auditado «revisar en X»).
 - Si el sobre no abre (dañado, o sellado con otra versión de la llave) **y la llave del cliente sí**, la conexión queda hasta 7 días por retirar y la baja espera; luego se cierra a revisar en X.
-- Si es la llave del cliente la que no abre, hoy la cola no corre y la baja queda negada sin plazo.
+- Si el cliente no tiene llave vigente, pasa lo mismo: sus retiros se cierran a revisar en X a los 7 días de pedidos. Si la tiene y no abre, no se toca nada durante 24 h, con un aviso cada hora: puede ser la clave maestra la que está mal. Las 24 h se cuentan en memoria y vuelven a empezar si el agente se reinicia.
+- **Una clave maestra con otro valor y la misma versión no se distingue de una llave dañada:** pasadas esas 24 h se cierran a revisar en X los retiros que ya cumplieron los 7 días, de todos los clientes y con permisos quizá vivos. Hay que atender el aviso el mismo día.
+- Si falta la versión de la clave maestra que pide la llave, no se toca ninguna fila y se avisa cada hora. Si falta la clave maestra entera, el ciclo no arranca y se dice una sola vez, al arrancar.
+- Con un parámetro de gasto inválido los retiros siguen, pero lo que cuesta comprobarlos en X no queda anotado en el gasto; solo se avisa.
+- Sin las llaves de la app la cola no corre: el aviso de un corte cuya respuesta se perdió tampoco sale hasta ponerlas.
 - Un fallo de certificado o de TLS cuenta como enviado aunque nada llegara a X.
 - Un secreto de la app mal puesto suma rechazos: con 8 y el acceso vencido hace más de 24 h, se cortan todas las conexiones que se estén leyendo. Una renovación que ya tenía un envío incierto se corta en el primer rechazo, sin esperar los 8.
 - Con la web comprometida se puede fijar una cuenta sin confirmación, porque puede insertar en `x_cuenta`.
-- Con la web comprometida se pueden crear miles de filas por retirar, porque el tope por hora vive en la aplicación. `filasVivas` las carga todas en cada paso, así que los retiros y la baja de ese cliente podrían no terminar.
+- Con la web comprometida se pueden crear miles de filas por retirar, porque el tope por hora vive en la aplicación. El agente lee una a la vez y retira hasta 10 por vuelta: los retiros y la baja de ese cliente pueden tardar mucho.
 - Con la web comprometida se puede poner desde el inicio un plazo lejano, que bloquea una conexión nueva.
 - Tras 8 rechazos seguidos y más de 24 h sin leer, el barrido corta sin un último intento.
 - Si el primer envío de una renovación quedó incierto y el reintento recibe un 429, se corta.
@@ -420,7 +424,6 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - **`temas` no tiene comando todavía** y la web no puede escribirlo: hasta que lo haya, ningún cliente queda configurado.
 - **Si la base falla al anotar un 429 de lo propio,** se pierde la hora de espera que dio X.
 - **La marca y lo propio no están atados a la cuenta de X.** Condición para quien conecte cuentas: cambiar de cuenta exige borrar antes lo leído.
-- **Identificar cuentas y retirar permisos (`atenderConexiones`) no tiene ciclo todavía:** el agente solo entrega y renueva.
 - **Dos agentes vivos a la vez pueden pagar dos veces una lectura:** la agenda es de cada proceso y la marca se mira antes de tomar el turno. Se resuelve antes del segundo cliente.
 - **Una lectura que no atienda la señal deja a ese cliente sin leer** hasta que acabe o se reinicie el agente; los demás siguen.
 - **Una zona horaria que Node acepte y PostgreSQL no** pasa la validación y haría fallar lo que la base calcula con ella: cortar lo vencido y pasar a totales (lo vencido se borra igual, sin contarse).
@@ -493,6 +496,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.20 · 2027-01-01 · Desarrollo Vigía · PR 4b-2, parte A: ciclo de conexiones del agente (identifica cuentas y retira permisos), cola de una fila a la vez, llave del cliente y clave maestra por separado, y plazo del apagado
 > v0.19 · 2027-01-01 · Desarrollo Vigía · PR 4c (E1-PR4c): el retiro de X dice la clase de token, guarda cada confirmación por separado (0052) y se comprueba con `users/me` antes de cerrar
 > v0.18 · 2026-12-31 · Desarrollo Vigía · el agente con la conexión con X (lee y renueva), orden y plazos del apagado, hallazgos de revisión en la lectura, el borrado y el texto, y sus límites
 > v0.17 · 2026-12-31 · Desarrollo Vigía · PR 4b, primera parte (E1-PR4b): tablas y almacenes de la conexión con X (0046 a 0049), renovación, retiro y baja, y sus límites

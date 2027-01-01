@@ -53,6 +53,16 @@ export async function conClienteDeAgente<T>(clienteId: string, fn: (tx: Transacc
   return enTransaccionDeCliente("vs010_agente", clienteId, fn, db);
 }
 
+/**
+ * `true` si la transacción se abrió para ese cliente, esté activo o no: `vs010_cliente_actual()` da nulo con el
+ * cliente inactivo. No dice que se vea algo suyo; eso lo deciden las políticas de fila.
+ */
+export async function esTransaccionDe(tx: Transaccion, clienteId: string): Promise<boolean> {
+  const [fijado] = await tx.$queryRaw<Array<{ es: boolean | null }>>`
+    SELECT NULLIF(pg_catalog.current_setting('app.cliente_id', true), '')::uuid = ${clienteId}::text::uuid AS es`;
+  return fijado?.es === true;
+}
+
 /** A quién atiende el agente: solo ids, y es su única consulta sin un cliente fijado. Con otro rol, la base la niega. */
 export async function clientesActivos(db?: Pick<PrismaClient, "$queryRaw">): Promise<readonly string[]> {
   const base = db ?? (await baseDe("vs010_agente"));

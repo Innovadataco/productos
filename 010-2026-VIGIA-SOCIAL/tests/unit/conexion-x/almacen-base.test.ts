@@ -7,9 +7,10 @@ import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { crearAlmacenWebBase } from "@/conexion-x/almacen-web-base";
 import { crearAlmacenBajaBase } from "@/conexion-x/baja-base";
 import { bloquearConexion, cambiarFila } from "@/conexion-x/base-comun";
-import { conPermiso, filasVivas, type FilaBase } from "@/conexion-x/base-filas";
+import { conPermiso, filaAbierta, type FilaBase } from "@/conexion-x/base-filas";
 import { AJUSTES_CONEXION, type EstadoFila } from "@/conexion-x/tipos";
 import type { Transaccion } from "@/db/con-cliente";
+import { vivasSegun } from "./apoyo/consultas-simuladas";
 import { CUENTA, huellas, INICIO, intento, permiso, uuid, RETIRO } from "./apoyo/escenario";
 
 const CLIENTE = uuid(501);
@@ -20,15 +21,34 @@ const en = (ms: number) => new Date(INICIO.getTime() + ms);
 type Fila = Record<string, unknown>;
 
 /** Responde cada consulta según la tabla que mira; anota lo escrito. */
-function base(o: { filas?: Fila[]; intentos?: number; tomado?: Fila; fija?: string } = {}) {
+interface OpcionesBase {
+  filas?: Fila[]; intentos?: number; tomado?: Fila; fija?: string;
+  /** El cliente fijado en la transacción; nulo: ninguno. */
+  fijado?: string | null;
+}
+
+function base(o: OpcionesBase = {}) {
+  const fijado = o.fijado === undefined ? CLIENTE : o.fijado;
   const escrito: Array<{ sql: string; valores: unknown[] }> = [];
   const anotar = (sql: string, valores: unknown[]) => {
     escrito.push({ sql: sql.replace(/\s+/g, " ").trim(), valores });
     return Promise.resolve(1);
   };
   const tx = {
-    $queryRaw: async (partes: TemplateStringsArray) => {
+    $queryRawUnsafe: async (sql: string, ...valores: unknown[]) => vivasSegun(o.filas ?? [], sql, valores),
+    $queryRaw: async (partes: TemplateStringsArray, ...valores: unknown[]) => {
       const sql = partes.join("?");
+      // Como con el cliente ya inactivo: la función de la base no da ninguno.
+      if (sql.includes("vs010_cliente_actual")) return [{ es: null }];
+      if (sql.includes("current_setting('app.cliente_id'")) {
+        return [{ es: fijado === null ? null : valores[0] === fijado }];
+      }
+      if (sql.includes("string_agg")) {
+        await anotar(sql, valores);
+        const ids = (o.filas ?? []).filter((f) => f.estado === "por_retirar").map((f) => f.id);
+        return [{ ids: ids.join(",") || null }];
+      }
+      if (sql.includes("count(*) FILTER")) return [{ porRetirar: 1, ocupadas: 1, revisarEnX: true }];
       if (sql.includes("DELETE FROM x_intento")) return o.tomado ? [o.tomado] : [];
       if (sql.includes("count(*)")) return [{ n: o.intentos ?? 0 }];
       if (sql.includes("FROM x_autorizacion")) return o.filas ?? [];
@@ -132,14 +152,12 @@ describe("el agente", () => {
     expect(await tomada.agente.terminarRenovacion(TURNO, { clase: "no_salio" })).toBeUndefined();
   });
 
-  test("aparta lo vencido, lo agotado y lo muerto, y dice qué cortó", async () => {
-    const filas = [
-      fila("identificando", { venceEn: en(-1) }),
-      fila("identificando", { venceEn: en(1), intentos: 3 }),
-      fila("vigente", { renovacionRechazos: 8, accesoVenceEn: en(-25 * HORA) }),
-    ];
-    const motivos = (await base({ filas }).agente.apartarVencidas()).map((c) => c.motivo);
-    expect(motivos).toEqual(["sin_respuesta", "no_se_supo_la_cuenta", "renovacion_incierta"]);
+  test.each<[string, Fila, string]>([
+    ["lo vencido", fila("identificando", { venceEn: en(-1) }), "sin_respuesta"],
+    ["lo agotado", fila("identificando", { venceEn: en(1), intentos: 3 }), "no_se_supo_la_cuenta"],
+    ["lo muerto", fila("vigente", { renovacionRechazos: 8, accesoVenceEn: en(-25 * HORA) }), "renovacion_incierta"],
+  ])("aparta %s y dice qué cortó", async (_, abierta, motivo) => {
+    expect((await base({ filas: [abierta] }).agente.apartarVencidas()).map((c) => c.motivo)).toEqual([motivo]);
   });
 
   test("identifica: toma, guarda la cuenta o la rechaza, y suelta el turno", async () => {
@@ -165,12 +183,41 @@ describe("el agente", () => {
 });
 
 describe("la baja", () => {
-  test("corta cada estado a su manera y cuenta lo que queda", async () => {
-    const b = base({ filas: [fila("canjeando"), fila("vigente"), fila("por_retirar", { motivo: "pedido" })] });
-    expect(await b.baja.cortar()).toHaveLength(3);
-    expect(b.sentencias("UPDATE x_autorizacion")).toHaveLength(3);
-    const quedan = base({ filas: [fila("por_retirar", { turnoVenceEn: en(1) }), fila("cerrada", { revisarEnX: true })] });
-    expect(await quedan.baja.estado([uuid(2)])).toEqual({ porRetirar: 1, ocupadas: 1, revisarEnX: true });
+  test("lo que ya estaba por retirar se corta de una vez; la abierta, aparte", async () => {
+    const pendiente = fila("por_retirar", { id: uuid(3), motivo: "pedido" });
+    const b = base({ filas: [pendiente, fila("vigente")] });
+    expect(await b.baja.cortar()).toEqual([uuid(3), uuid(2)]);
+    expect(b.sentencias("UPDATE x_autorizacion SET proximo_en = NULL")).toHaveLength(1);
+    expect(b.sentencias("UPDATE x_autorizacion SET estado")).toHaveLength(1);
+    expect(await base().baja.cortar()).toEqual([]);
+    expect(await b.baja.estado([uuid(2)])).toEqual({ porRetirar: 1, ocupadas: 1, revisarEnX: true });
+  });
+
+  test("un canje a medias se cierra con la duda", async () => {
+    const b = base({ filas: [fila("canjeando")] });
+    expect(await b.baja.cortar()).toEqual([uuid(2)]);
+    expect(b.sentencias("revisar_en_x = $")[0]!.valores).toContain("cerrada");
+  });
+});
+
+describe("el cliente del bloqueo", () => {
+  test.each([["otro cliente", uuid(999)], ["ningún cliente", null]])(
+    "con %s fijado en la transacción, lanza sin bloquear ni escribir",
+    async (_, fijado) => {
+      const b = base({ fijado, filas: [fila("por_retirar", { motivo: "pedido" })] });
+      await expect(b.agente.tomarRetiro(TURNO)).rejects.toThrow(/cliente/);
+      await expect(b.agente.apartarVencidas()).rejects.toThrow(/cliente/);
+      await expect(b.web.guardarIntento(intento(1))).rejects.toThrow(/cliente/);
+      expect(b.escrito).toEqual([]);
+    },
+  );
+
+  test("con el cliente ya inactivo no lanza: la renovación dice «turno_perdido» y se retira lo nuevo", async () => {
+    await expect(base().agente.guardarRenovacion(TURNO, permiso("n"))).resolves.toEqual({ estado: "turno_perdido" });
+  });
+
+  test("el corte de la baja no lo exige: lo hace el migrador, sin cliente fijado", async () => {
+    await expect(base({ fijado: null }).baja.cortar()).resolves.toEqual([]);
   });
 });
 
@@ -190,7 +237,15 @@ describe("una fila que no se puede leer", () => {
     ["esto no es JSON", null],
     [null, null],
   ])("el sobre guardado %s se lee sin lanzar", async (guardado, esperado) => {
-    const tx = { $queryRaw: async () => [{ ...fila("por_retirar"), permisoSobre: guardado }] } as unknown as Transaccion;
-    expect((await filasVivas(tx, CLIENTE))[0]!.permisoSobre).toEqual(esperado);
+    const tx = { $queryRawUnsafe: async () => [{ ...fila("vigente"), permisoSobre: guardado }] } as unknown as Transaccion;
+    expect((await filaAbierta(tx, CLIENTE))!.permisoSobre).toEqual(esperado);
   });
+});
+
+test("la abierta se busca sin ordenar: hay una como mucho y así la da el índice parcial", async () => {
+  const sql: string[] = [];
+  const tx = { $queryRawUnsafe: async (s: string) => (sql.push(s), []) } as unknown as Transaccion;
+  await filaAbierta(tx, CLIENTE);
+  expect(sql[0]).not.toContain("ORDER BY");
+  expect(sql[0]).toContain("LIMIT 1");
 });

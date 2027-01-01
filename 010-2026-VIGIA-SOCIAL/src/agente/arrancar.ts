@@ -1,5 +1,5 @@
 /**
- * El montaje del agente: la conexión con X, los tres ciclos y el apagado. Todo lo que sale fuera del equipo o mira el
+ * El montaje del agente: la conexión con X, los cuatro ciclos y el apagado. Todo lo que sale fuera del equipo o mira el
  * reloj se puede inyectar; por omisión, lo de verdad. No comprueba la base ni la desconecta: eso es de quien arranca el
  * proceso.
  */
@@ -25,8 +25,8 @@ export interface OpcionesDeArranque {
 }
 
 /**
- * Sin clave maestra solo se apagan leer y clasificar, que la vuelven a pedir y dicen qué falta: aquí no puede tumbar
- * el agente. Con el llavero vacío nunca se llega a abrir nada.
+ * Sin clave maestra solo se apagan leer, clasificar y las conexiones, que la vuelven a pedir y dicen qué falta: aquí no
+ * puede tumbar el agente. Con el llavero vacío nunca se llega a abrir nada.
  */
 function llaveroSiHay(entorno: OpcionesDeArranque["entorno"]): Llavero {
   try {

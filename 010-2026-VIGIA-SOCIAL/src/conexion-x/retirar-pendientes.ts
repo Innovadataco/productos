@@ -78,17 +78,26 @@ async function retirarEnX(d: DepsRetiro, r: Retiro): Promise<ResultadoDeRetiro> 
   }
 }
 
+/**
+ * Quien cortó avisa, salvo que la base confirmara el corte y se perdiera la respuesta: la fila lo sigue diciendo. No
+ * se sabe cuál fue el caso, así que avisa siempre en el primer intento y un corte normal sale dos veces.
+ */
+function avisarCorteDelAgente(d: DepsRetiro, fila: FilaConPermiso): void {
+  if (fila.motivo !== "renovacion_incierta" || fila.intentos !== 1) return;
+  const datos = { autorizacion: fila.id, motivo: fila.motivo };
+  d.registro.warn("se retira un permiso que el agente cortó por una renovación sin resolver", datos);
+}
+
 /** `senal` se mira entre filas: un envío empezado se termina. */
 export async function retirarPendientes(d: DepsRetiro, senal?: AbortSignal): Promise<void> {
   exigirMismoCliente(d.almacen, d.cifrador, d.contador);
-  if (!d.app) {
-    d.registro.warn("faltan las llaves de la app de X: los retiros quedan pendientes");
-    return;
-  }
+  // Sin aviso: el agente ya lo dice al arrancar y esto corre cada pocos segundos.
+  if (!d.app) return;
   for (let n = 0; n < RETIROS_POR_RONDA && !senal?.aborted; n += 1) {
     const turno = d.nuevoId();
     const fila = await d.almacen.tomarRetiro(turno);
     if (!fila) return;
+    avisarCorteDelAgente(d, fila);
     const resultado = await retirarEnX(d, { app: d.app, fila });
     try {
       avisarCorte(d, "se abandonó un retiro de X sin confirmar: revisar en X", await d.almacen.terminarRetiro(turno, resultado));

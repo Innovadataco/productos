@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { crearCiclos, type PiezasDeConexion } from "@/agente/ciclos";
 import { crearRegistro } from "@/registro/log";
-import { crearRelojSimulado } from "./apoyo/reloj-simulado";
+import { asentar, crearRelojSimulado } from "./apoyo/reloj-simulado";
 
 const CLAVE = Buffer.alloc(32, 7).toString("base64");
 const COMPLETO = {
@@ -31,8 +31,8 @@ const sin = (...claves: (keyof typeof COMPLETO)[]) =>
   Object.fromEntries(Object.entries(COMPLETO).filter(([k]) => !(claves as string[]).includes(k)));
 
 describe("crearCiclos", () => {
-  test("con todo, los tres y sin avisos", () => {
-    expect(montar(COMPLETO)).toMatchObject({ nombres: ["borrar", "leer", "clasificar"], apagados: [] });
+  test("con todo, los cuatro y sin avisos", () => {
+    expect(montar(COMPLETO)).toMatchObject({ nombres: ["borrar", "leer", "clasificar", "conexiones"], apagados: [] });
   });
 
   test("sin nada configurado se borra igual, y dice qué falta en cada uno", () => {
@@ -41,14 +41,15 @@ describe("crearCiclos", () => {
     expect(apagados).toEqual([
       ["leer", expect.stringContaining("conexión con X")],
       ["clasificar", expect.stringContaining("conexión con X")],
+      ["conexiones", expect.stringContaining("conexión con X")],
     ]);
   });
 
   test.each<[string, Record<string, string>, string[], string]>([
-    ["sin la dirección del modelo no clasifica, aunque haya una por omisión", sin("VIGIA_IA_URL"), ["borrar", "leer"], "VIGIA_IA_URL"],
-    ["sin el día del ciclo de cobro no lee", sin("VIGIA_CICLO_X_DIA"), ["borrar", "clasificar"], "VIGIA_CICLO_X_DIA"],
-    ["con un modelo no admitido no clasifica", { ...COMPLETO, VIGIA_IA_MODELO: "otro" }, ["borrar", "leer"], "VIGIA_IA_MODELO"],
-    ["con la dirección de fuera no clasifica", { ...COMPLETO, VIGIA_IA_URL: "https://modelo.example" }, ["borrar", "leer"], "VIGIA_IA_URL"],
+    ["sin la dirección del modelo no clasifica, aunque haya una por omisión", sin("VIGIA_IA_URL"), ["borrar", "leer", "conexiones"], "VIGIA_IA_URL"],
+    ["sin el día del ciclo de cobro no lee", sin("VIGIA_CICLO_X_DIA"), ["borrar", "clasificar", "conexiones"], "VIGIA_CICLO_X_DIA"],
+    ["con un modelo no admitido no clasifica", { ...COMPLETO, VIGIA_IA_MODELO: "otro" }, ["borrar", "leer", "conexiones"], "VIGIA_IA_MODELO"],
+    ["con la dirección de fuera no clasifica", { ...COMPLETO, VIGIA_IA_URL: "https://modelo.example" }, ["borrar", "leer", "conexiones"], "VIGIA_IA_URL"],
   ])("%s", (_nombre, entorno, nombres, falta) => {
     const m = montar(entorno);
     expect(m.nombres).toEqual(nombres);
@@ -61,7 +62,34 @@ describe("crearCiclos", () => {
   ])("si la clave maestra %s solo se borra, y el registro no la muestra", (_nombre, entorno) => {
     const m = montar(entorno);
     expect(m.nombres).toEqual(["borrar"]);
-    expect(m.apagados).toHaveLength(2);
+    expect(m.apagados).toHaveLength(3);
     expect(JSON.stringify(m.lineas)).not.toContain("clave-que-no-sirve");
   });
+});
+
+test("al apagarse, el ciclo de las conexiones espera las rondas en curso", async () => {
+  let soltar = (): void => {};
+  let pedidas = 0;
+  const atender = () => {
+    pedidas += 1;
+    return new Promise<void>((r) => void (soltar = r));
+  };
+  const ciclo = crearCiclos({
+    clientes: async () => ["cliente-0"],
+    enCliente: () => () => Promise.reject(new Error("aquí no se usa la base")),
+    reloj: crearRelojSimulado().reloj,
+    registro: crearRegistro({ nivel: "info", escribir: () => {} }),
+    entorno: COMPLETO,
+    conexion: { atender } as unknown as PiezasDeConexion,
+  }).find((c) => c.nombre === "conexiones")!;
+  const corte = new AbortController();
+  let terminado = false;
+  const marcha = ciclo.correr(corte.signal).then(() => void (terminado = true));
+  await asentar();
+  expect(pedidas).toBe(1);
+  corte.abort();
+  await asentar();
+  expect(terminado).toBe(false);
+  soltar();
+  await marcha;
 });

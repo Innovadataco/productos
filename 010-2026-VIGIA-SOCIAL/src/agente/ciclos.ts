@@ -1,10 +1,11 @@
 /**
- * Los tres ciclos del agente y con qué corre cada uno. Borrar corre siempre; a los otros, si les falta configuración,
+ * Los cuatro ciclos del agente y con qué corre cada uno. Borrar corre siempre; a los otros, si les falta configuración,
  * no se les arranca y se dice cuál falta.
  */
 import { crearTareaBorrar } from "@/agente/borrar";
 import { crearCiclo, type Ciclo } from "@/agente/ciclo";
 import { crearTareaClasificar } from "@/agente/clasificar";
+import { crearTareaConexiones } from "@/agente/conexiones";
 import { cadenciaDe, crearLectorDeCliente, encolarLeidas, type LlaveGuardada } from "@/agente/lector-de-cliente";
 import { crearTareaLeer } from "@/agente/leer";
 import { crearPreparador, leerSelloCon, leerSobre, type LeerCuenta } from "@/agente/preparar-cliente";
@@ -31,6 +32,8 @@ export interface PiezasDeConexion {
   permisoDe(cliente: string, llave: LlaveGuardada): PiezaPermiso;
   readonly cuentaConectada: LeerCuenta;
   readonly x: DependenciasX;
+  /** Una ronda de la conexión de un cliente: identifica lo recién conectado y retira lo pendiente. */
+  atender(cliente: string, senal: AbortSignal): Promise<void>;
 }
 
 export interface DepsCiclos {
@@ -98,6 +101,14 @@ function tareaClasificar(d: DepsCiclos): Tarea {
   });
 }
 
+/** Sin el día del ciclo de cobro retira igual; sin las llaves de la app corre, pero los retiros esperan. */
+function tareaConexiones(d: DepsCiclos): Tarea {
+  const { atender } = exigirConexion(d);
+  // Solo para no arrancar sin ella, y decirlo.
+  obtenerLlavero(d.entorno);
+  return crearTareaConexiones({ clientes: d.clientes, atender, registro: d.registro, reloj: d.reloj });
+}
+
 /** Los mensajes de `ErrorCifrado` son propios y nombran la variable, nunca la clave. */
 const motivoDe = (error: unknown): string => (error instanceof ErrorCifrado ? error.message : motivoMostrable(error));
 
@@ -116,5 +127,6 @@ export function crearCiclos(d: DepsCiclos): readonly Ciclo[] {
     ...ciclo("borrar", CADA_MINUTO_MS, crearTareaBorrar),
     ...ciclo("leer", CADA_VISTAZO_MS, tareaLeer),
     ...ciclo("clasificar", CADA_VISTAZO_MS, tareaClasificar),
+    ...ciclo("conexiones", CADA_VISTAZO_MS, tareaConexiones),
   ];
 }

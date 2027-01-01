@@ -1,4 +1,4 @@
-/** R27 · de punta a punta: los tres ciclos juntos, como los arma el proceso, con X y el modelo de mentira. */
+/** R27 · de punta a punta: los ciclos juntos, como los arma el proceso, con X y el modelo de mentira. */
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { crearCiclos } from "@/agente/ciclos";
@@ -65,6 +65,8 @@ function montar() {
       permisoDe: permisoDeMentira,
       cuentaConectada: async () => CUENTA,
       x: dependencias(x.fetch, { ahora: RELOJ.ahora }).d,
+      // La conexión con X no entra en este recorrido.
+      atender: async () => {},
     },
     proveedorDe: () => proveedor,
   });
