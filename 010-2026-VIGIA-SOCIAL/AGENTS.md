@@ -610,7 +610,11 @@ Migración 0060. Envía lo que hay en la cola y los códigos. **Hoy solo por un 
 - **No se sabe** (plazo vencido, error del canal o agente muerto a mitad): se repite una vez, la alerta a los 2 minutos y el corte a los 10. Al segundo, se detiene.
 - **Un código** se envía una vez y no se guarda. Si no sale, la persona pide otro.
 - **Topes, en mensajes:** por cliente y día de su zona, 60 de alerta y 10 de corte; entre todos, en 24 horas, 300 y 100. Las primeras 5 alertas de cada cliente salen aunque el total se haya gastado. Cuenta todo menos la falla segura. 60 es máximo salvo la repetición de «hoy ya no»; 300, salvo esa repetición y la reserva. Si no alcanza, sale primero a quien menos ha recibido.
-- **«Hoy ya no le enviaré más mensajes»** va en el mensaje tras el cual no cabe otra ronda del cliente. Desde ahí no se le envía a esa persona nada más **de ese cliente** hasta el día siguiente, tampoco un corte. Lo de otros clientes sigue, y por eso a quien recibe de dos o más se le dice «de este cliente». Si no se sabe si ese mensaje llegó, **se repite una vez aunque pase el tope**, ese mismo día del cliente, y cuenta: como mucho uno de más por persona y día de cada cliente. En otro día se arma de nuevo, con el cupo y la frase de ese día.
+- **«Hoy ya no le enviaré más mensajes»** va en el mensaje tras el cual no cabe otra ronda del cliente. Desde ahí no se le envía a esa persona nada más **de ese cliente** hasta el día siguiente, tampoco un corte. Lo de otros clientes sigue, así que la base elige entre tres frases, con el candado de los topes puesto, según en cuáles de sus otros clientes activos ya se le dijo y no ha acabado su día:
+  - No recibe de otros, o en todos está callada: «Hoy ya no le enviaré más mensajes. Abra Vigía para ver cómo sigue.»
+  - En ninguno está callada: «Hoy ya no le enviaré más mensajes sobre una de sus cuentas; sobre el resto, sí. Abra Vigía para ver cómo sigue.»
+  - En unos sí y en otros no: «Hoy ya no le enviaré más mensajes sobre algunas de sus cuentas; sobre el resto, sí. Abra Vigía para ver cómo sigue.»
+- **La repetición de esa frase:** si no se sabe si ese mensaje llegó, **se repite una vez aunque pase el tope**, ese mismo día del cliente, y cuenta: como mucho uno de más por persona y día de cada cliente. La frase se elige de nuevo, porque la primera pudo dejar de ser cierta. En otro día se arma de nuevo, con el cupo y la frase de ese día.
 - **Lo que no sale deja su razón** en `aviso_envio`, de una lista cerrada, y en el registro, una vez por hora por cliente y motivo. Nunca el número, el texto, el código ni lo que responda el canal; del error de un canal, solo su clase.
 - **Se borra** antes que su aviso, a los 30 días, y con la baja del cliente o de la persona, o la baja no se confirma. Lo que una baja simultánea deje lo borra la purga al minuto.
 - **Candados:** cliente y pico se toman sin esperar; el número se lee sin bloquear, para que nadie pueda retenerlo. Solo se espera el de los topes, que se pide de último y solo si el mensaje cabe.
@@ -621,7 +625,9 @@ Migración 0060. Envía lo que hay en la cola y los códigos. **Hoy solo por un 
 - Un «no se sabe» repetido puede llegar dos veces.
 - Si el pico se cierra antes de repetir el «hoy ya no» que no se sabe si llegó, no se repite: esa persona puede quedar callada ese día sin saberlo.
 - A quien apaga o cambia de número después de un «hoy ya no» le llega igual el mensaje de despedida al número anterior.
-- A quien se le dijo «hoy ya no», sin nombrar el cliente, y ese mismo día confirma los avisos de otro, le llegan los del otro.
+- A quien se le dijo «hoy ya no», sin hablar de sus otras cuentas, y ese mismo día confirma los avisos de otro cliente, le llegan los del otro.
+- «Sobre el resto, sí» puede no cumplirse: otra cuenta puede haber gastado su tope sin que a esa persona se le haya dicho.
+- «Hoy ya no le enviaré más mensajes» puede no cumplirse con varias cuentas: si el que calló a otra estaba en camino y falla sin salir, esa se reintenta; y con zonas distintas, el día de otra cuenta puede acabar antes.
 - El máximo real de alertas en 24 horas es el total, más la reserva de cada cliente por cada día suyo que toque esas 24 horas (cerca de su medianoche son dos), más esas repeticiones.
 - Una tormenta en varios clientes puede gastar el total de todos: los demás conservan sus 5.
 - Sin `VIGIA_AVISO_CANAL`, tampoco se evalúan los códigos escritos.

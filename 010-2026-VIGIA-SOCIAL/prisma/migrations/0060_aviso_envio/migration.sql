@@ -66,7 +66,7 @@ CREATE TABLE aviso_mensaje (
   CONSTRAINT aviso_mensaje_pkey PRIMARY KEY (envio_id, intento),
   CONSTRAINT aviso_mensaje_tipo CHECK (tipo IN ('alerta', 'corte')),
   CONSTRAINT aviso_mensaje_resultado CHECK (resultado IN ('enviado', 'fallo', 'incierto')),
-  CONSTRAINT aviso_mensaje_frase CHECK (frase IN ('unica', 'de_este_cliente')),
+  CONSTRAINT aviso_mensaje_frase CHECK (frase IN ('unica', 'una_cuenta', 'algunas_cuentas')),
   CONSTRAINT aviso_mensaje_callado CHECK ((frase IS NULL) = (callado_hasta IS NULL)),
   CONSTRAINT aviso_mensaje_envio_fkey FOREIGN KEY (envio_id)
     REFERENCES aviso_envio (id) ON DELETE CASCADE ON UPDATE RESTRICT
@@ -265,6 +265,30 @@ END
 $$;
 REVOKE ALL ON FUNCTION vs010_aviso_envio_cupo(uuid, uuid, uuid, text, date, timestamptz, integer, integer, integer)
   FROM PUBLIC;
+
+-- Cuál «Hoy ya no…» es cierto ahora: depende de si a esa persona ya se le dijo en los otros clientes de los que recibe.
+-- «unica»: no tiene otros, o en todos está callada. «una_cuenta»: en ninguno. «algunas_cuentas»: en unos sí y en otros no.
+-- Se mira con el candado de los topes puesto, así que dos clientes a la vez no eligen sin verse.
+CREATE FUNCTION vs010_aviso_envio_frase(p_cliente uuid, p_usuario uuid, p_ahora timestamptz) RETURNS text
+  LANGUAGE sql STABLE
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT CASE
+      WHEN count(*) FILTER (WHERE NOT o.callada) = 0 THEN 'unica'
+      WHEN count(*) FILTER (WHERE o.callada) = 0 THEN 'una_cuenta'
+      ELSE 'algunas_cuentas'
+    END
+    FROM (
+      SELECT EXISTS (SELECT 1 FROM public.aviso_mensaje AS m
+        WHERE m.cliente_id = a.cliente_id AND m.usuario_id = a.usuario_id AND m.callado_hasta > p_ahora
+          AND m.resultado IS DISTINCT FROM 'fallo') AS callada
+      FROM public.aviso_destino AS a
+      JOIN public.cliente AS c ON c.id = a.cliente_id AND c.estado = 'activo'
+      JOIN public.usuario_cliente AS r ON r.cliente_id = a.cliente_id AND r.usuario_id = a.usuario_id
+      WHERE a.usuario_id = p_usuario AND a.cliente_id <> p_cliente
+    ) AS o
+  $$;
+REVOKE ALL ON FUNCTION vs010_aviso_envio_frase(uuid, uuid, timestamptz) FROM PUBLIC;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Encender: la primera vez guarda la hora; después, devuelve la guardada. Es del canal, no de un cliente.
@@ -536,21 +560,16 @@ BEGIN
     RETURN;
   END IF;
 
-  -- «Hoy ya no…»: la repetición de un incierto que lo dijo repite la misma frase, si sigue siendo ese día.
+  -- «Hoy ya no…»: lo lleva la repetición de un incierto que lo dijo, si sigue siendo ese día, y el mensaje tras el cual no
+  -- cabe otra ronda. Cuál de las tres frases se elige en cada envío: la de antes pudo dejar de ser cierta.
   IF v_c.tipo = 'alerta' THEN
-    SELECT m.frase INTO v_frase FROM public.aviso_mensaje AS m
-    WHERE m.envio_id = v_e.id AND m.resultado = 'incierto' AND m.callado_hasta > v_ahora
-    ORDER BY m.intento DESC LIMIT 1;
-    IF v_frase IS NULL THEN
-      -- Lo que quedará tras este: el cupo del cliente y, de él, lo que dejen el total o la reserva.
-      v_quedan := least(v_tope - v_cupo.del_cliente - 1,
-        greatest(v_total - v_cupo.de_todos - 1, v_reserva - v_cupo.del_cliente - 1));
-      IF v_quedan < (SELECT count(*) FROM public.vs010_aviso_destinos()) THEN
-        v_frase := CASE WHEN (SELECT count(*) FROM public.aviso_destino AS a
-            JOIN public.cliente AS c ON c.id = a.cliente_id AND c.estado = 'activo'
-            JOIN public.usuario_cliente AS r ON r.cliente_id = a.cliente_id AND r.usuario_id = a.usuario_id
-            WHERE a.usuario_id = p_usuario) > 1 THEN 'de_este_cliente' ELSE 'unica' END;
-      END IF;
+    -- Lo que quedará tras este: el cupo del cliente y, de él, lo que dejen el total o la reserva.
+    v_quedan := least(v_tope - v_cupo.del_cliente - 1,
+      greatest(v_total - v_cupo.de_todos - 1, v_reserva - v_cupo.del_cliente - 1));
+    IF EXISTS (SELECT 1 FROM public.aviso_mensaje AS m
+        WHERE m.envio_id = v_e.id AND m.resultado = 'incierto' AND m.callado_hasta > v_ahora)
+      OR v_quedan < (SELECT count(*) FROM public.vs010_aviso_destinos()) THEN
+      v_frase := public.vs010_aviso_envio_frase(v_cliente, p_usuario, v_ahora);
     END IF;
   END IF;
 

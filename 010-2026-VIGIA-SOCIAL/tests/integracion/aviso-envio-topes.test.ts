@@ -2,10 +2,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import {
   AJENA, conectarRoles, consultar, contar, DOBLE, DOBLE_EN_A, forzar, OTRA, type Quien, type Roles, sembrarAvisos,
-  soltarRoles,
+  soltarRoles, uuid,
 } from "./apoyo/avisos";
 import {
-  A, alerta, B, cerrar, corte, destinosPara, enviar, envio, limpiar, pasar, revisar, tomar, ZONA,
+  A, alerta, B, cerrar, corte, destinosPara, enviar, envio, limpiar, pasar, type Resultado, revisar, tomar, ZONA,
 } from "./apoyo/avisos-envio";
 
 const OTRA_EN_A: Quien = { cliente: A.id, usuario: OTRA };
@@ -136,7 +136,7 @@ describe("«Hoy ya no le enviaré más mensajes»", () => {
   test("calla ese cliente, también el corte y aunque se libere cupo; el otro cliente sigue llegando", async () => {
     await destinosPara(roles, DOBLE_EN_A, DOBLE_EN_B, OTRA_EN_A);
     const t = await enviar(roles, DOBLE_EN_A, await alerta(roles), "enviado", { alerta: 2 });
-    expect(t).toMatchObject({ dice_tope: "de_este_cliente" });
+    expect(t).toMatchObject({ dice_tope: "una_cuenta" });
     const [a, c] = [await alerta(roles), await corte(roles)];
     expect(await tomar(roles, DOBLE_EN_A, a)).toMatchObject(TOPE);
     expect(await tomar(roles, DOBLE_EN_A, c)).toMatchObject(TOPE);
@@ -173,13 +173,13 @@ describe("«Hoy ya no le enviaré más mensajes»", () => {
     ["el del cliente", { alerta: 1 }],
     ["el de todos y la reserva", { totalAlerta: 1, reserva: 0 }],
     ["los dos", { alerta: 1, totalAlerta: 1, reserva: 1 }],
-  ])("su repetición sale con %s gastado, con la misma frase, una sola vez y cuenta", async (_caso, topes) => {
+  ])("su repetición sale con %s gastado, una sola vez y cuenta", async (_caso, topes) => {
     await destinosPara(roles, DOBLE_EN_A);
     const aviso = await alerta(roles);
     expect(await enviar(roles, DOBLE_EN_A, aviso, "incierto", topes)).toMatchObject({ dice_tope: "unica" });
     await destinosPara(roles, DOBLE_EN_B, OTRA_EN_A);
     await pasar(roles, "2 minutes");
-    expect(await enviar(roles, DOBLE_EN_A, aviso, "incierto", topes)).toMatchObject({ intento: 2, dice_tope: "unica" });
+    expect(await enviar(roles, DOBLE_EN_A, aviso, "incierto", topes)).toMatchObject({ intento: 2, dice_tope: "una_cuenta" });
     await pasar(roles, "1 hour");
     expect(await tomar(roles, DOBLE_EN_A, aviso, topes)).toMatchObject({ sale: false, motivo: null });
     // Queda uno por encima del tope, y nadie más pasa por eso: ni otra persona ni otro aviso.
@@ -246,7 +246,7 @@ describe("«Hoy ya no le enviaré más mensajes»", () => {
 
     test("si gasta el último cupo del día nuevo, lleva la frase de ese día", async () => {
       await destinosPara(roles, DOBLE_EN_B);
-      expect(await tomar(roles, DOBLE_EN_A, aviso, { alerta: 1 })).toMatchObject({ sale: true, dice_tope: "de_este_cliente" });
+      expect(await tomar(roles, DOBLE_EN_A, aviso, { alerta: 1 })).toMatchObject({ sale: true, dice_tope: "una_cuenta" });
     });
 
     test("sin cupo en el día nuevo, no sale", async () => {
@@ -254,5 +254,107 @@ describe("«Hoy ya no le enviaré más mensajes»", () => {
       await enviar(roles, OTRA_EN_A, aviso, "enviado", { alerta: 1 });
       expect(await tomar(roles, DOBLE_EN_A, aviso, { alerta: 1 })).toMatchObject(TOPE);
     });
+  });
+});
+
+describe("cuál de las tres frases", () => {
+  const C = uuid(503);
+  const DOBLE_EN_C: Quien = { cliente: C, usuario: DOBLE };
+  const miembro = (cliente: string) =>
+    `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${cliente}', '${DOBLE}', 'ejecutivo')`;
+  /** Gasta el cupo de ese cliente en un mensaje a esa persona, que lleva la frase. */
+  const callar = async (quien: Quien, resultado: Resultado = "enviado") =>
+    (await enviar(roles, quien, await alerta(roles, quien.cliente), resultado, { alerta: 1 })).dice_tope;
+
+  beforeAll(() => forzar(roles.arranque,
+    `INSERT INTO cliente (id, nombre) VALUES ('${C}', 'Cliente Ficticio 3')`, miembro(C)));
+
+  test("sin otros clientes, la única", async () => {
+    await destinosPara(roles, DOBLE_EN_A, AJENA_EN_B);
+    expect(await callar(DOBLE_EN_A)).toBe("unica");
+  });
+
+  test("con otros y ninguno callado, una cuenta; que otra persona esté callada ahí no cuenta", async () => {
+    await destinosPara(roles, DOBLE_EN_A, DOBLE_EN_B, DOBLE_EN_C, AJENA_EN_B);
+    await callar(AJENA_EN_B);
+    expect(await callar(DOBLE_EN_A)).toBe("una_cuenta");
+  });
+
+  test("con unos callados y otros no, algunas cuentas; con todos callados, la única", async () => {
+    await destinosPara(roles, DOBLE_EN_A, DOBLE_EN_B, DOBLE_EN_C);
+    expect(await callar(DOBLE_EN_B)).toBe("una_cuenta");
+    expect(await callar(DOBLE_EN_C)).toBe("algunas_cuentas");
+    expect(await callar(DOBLE_EN_A)).toBe("unica");
+  });
+
+  test.each([
+    ["enviado", "unica"],
+    ["incierto", "unica"],
+    ["fallo", "una_cuenta"],
+  ] as const)("si el «hoy ya no» del otro quedó en %s, va %s", async (resultado, frase) => {
+    await destinosPara(roles, DOBLE_EN_A, DOBLE_EN_B);
+    await callar(DOBLE_EN_B, resultado);
+    expect(await callar(DOBLE_EN_A)).toBe(frase);
+  });
+
+  test("el que se está enviando en el otro cuenta como callado", async () => {
+    await destinosPara(roles, DOBLE_EN_A, DOBLE_EN_B);
+    await tomar(roles, DOBLE_EN_B, await alerta(roles, B.id), { alerta: 1 });
+    expect(await callar(DOBLE_EN_A)).toBe("unica");
+  });
+
+  test("callado ayer no cuenta", async () => {
+    await destinosPara(roles, DOBLE_EN_A, DOBLE_EN_B);
+    await callar(DOBLE_EN_B);
+    await otroDia();
+    expect(await callar(DOBLE_EN_A)).toBe("una_cuenta");
+  });
+
+  describe("con cada cliente en su zona, manda la hora en que acaba el día de cada uno", () => {
+    // Siempre en fechas distintas: van 26 horas una de otra.
+    const [este, oeste] = ["Pacific/Kiritimati", "Etc/GMT+12"];
+    beforeEach(async () => {
+      await destinosPara(roles, DOBLE_EN_A, DOBLE_EN_B);
+      expect(await tomar(roles, DOBLE_EN_B, await alerta(roles, B.id), { alerta: 1 }, este)).toMatchObject({ sale: true });
+    });
+    const enElOeste = async () => tomar(roles, DOBLE_EN_A, await alerta(roles), { alerta: 1 }, oeste);
+
+    test("sigue callado aunque su fecha sea otra", async () => {
+      expect(await enElOeste()).toMatchObject({ dice_tope: "unica" });
+    });
+
+    test("ya no lo está si su día acabó, aunque su fecha sea la del que envía", async () => {
+      await forzar(roles.arranque, `UPDATE aviso_mensaje SET callado_hasta = now() - interval '1 minute',
+        dia = (now() AT TIME ZONE '${oeste}')::date`);
+      expect(await enElOeste()).toMatchObject({ dice_tope: "una_cuenta" });
+    });
+  });
+
+  test("un cliente dado de baja no cuenta", async () => {
+    await destinosPara(roles, DOBLE_EN_A, DOBLE_EN_B);
+    await forzar(roles.arranque, `UPDATE cliente SET estado = 'baja', baja_en = now() WHERE id = '${B.id}'`);
+    expect(await callar(DOBLE_EN_A)).toBe("unica");
+  });
+
+  test("uno del que ya no es miembro tampoco", async () => {
+    await destinosPara(roles, DOBLE_EN_A, DOBLE_EN_C);
+    await forzar(roles.arranque, `DELETE FROM usuario_cliente WHERE cliente_id = '${C}'`);
+    try {
+      expect(await callar(DOBLE_EN_A)).toBe("unica");
+    } finally {
+      await forzar(roles.arranque, miembro(C));
+    }
+  });
+
+  test.each([
+    ["el único otro", [DOBLE_EN_B], "unica"],
+    ["uno de los otros", [DOBLE_EN_B, DOBLE_EN_C], "algunas_cuentas"],
+  ] as const)("la repetición elige otra vez: si entre las dos calló %s", async (_caso, otros, frase) => {
+    await destinosPara(roles, DOBLE_EN_A, ...otros);
+    const aviso = await alerta(roles);
+    expect(await enviar(roles, DOBLE_EN_A, aviso, "incierto", { alerta: 1 })).toMatchObject({ dice_tope: "una_cuenta" });
+    await callar(DOBLE_EN_B);
+    await pasar(roles, "2 minutes");
+    expect(await enviar(roles, DOBLE_EN_A, aviso, "enviado", { alerta: 1 })).toMatchObject({ intento: 2, dice_tope: frase });
   });
 });

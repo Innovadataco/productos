@@ -2,11 +2,12 @@
 import { diasDesde, fechaCorta, horaDeReloj, relojDe } from "@/ahora/tiempo";
 
 /** Cuál frase va la decide la base al tomar el envío. */
-export type DiceTope = "unica" | "de_este_cliente" | null;
+export type DiceTope = "unica" | "una_cuenta" | "algunas_cuentas" | null;
 
 const FRASES = {
   unica: "Hoy ya no le enviaré más mensajes. Abra Vigía para ver cómo sigue.",
-  de_este_cliente: "Hoy ya no le enviaré más mensajes de este cliente. Abra Vigía para ver cómo sigue.",
+  una_cuenta: "Hoy ya no le enviaré más mensajes sobre una de sus cuentas; sobre el resto, sí. Abra Vigía para ver cómo sigue.",
+  algunas_cuentas: "Hoy ya no le enviaré más mensajes sobre algunas de sus cuentas; sobre el resto, sí. Abra Vigía para ver cómo sigue.",
 } as const;
 
 export const TEXTO_NUMERO_ANTERIOR =

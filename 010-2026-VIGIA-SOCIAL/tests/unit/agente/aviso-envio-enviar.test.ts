@@ -180,9 +180,9 @@ describe("una pasada", () => {
     const corte = montar({ base: tomar("corte", null) });
     await corte.pasada();
     expect(corte.enviados[0]!.texto).toMatch(/^Vigía está desconectado de X desde las 09:05 /);
-    const tope = montar({ base: tomar("alerta", "de_este_cliente") });
+    const tope = montar({ base: tomar("alerta", "una_cuenta") });
     await tope.pasada();
-    expect(tope.enviados[0]!.texto).toContain("más mensajes de este cliente.");
+    expect(tope.enviados[0]!.texto).toContain("sobre una de sus cuentas; sobre el resto, sí.");
   });
 });
 

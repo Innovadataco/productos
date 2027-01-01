@@ -12,11 +12,13 @@ test("la alerta, sin tope", () => {
   expect(textoDeAlerta(HOY, AHORA, ZONA, null)).toBe(ALERTA);
 });
 
-test("la alerta con las dos frases del tope", () => {
+test("la alerta con las tres frases del tope", () => {
   expect(textoDeAlerta(HOY, AHORA, ZONA, "unica"))
     .toBe(`${ALERTA} Hoy ya no le enviaré más mensajes. Abra Vigía para ver cómo sigue.`);
-  expect(textoDeAlerta(HOY, AHORA, ZONA, "de_este_cliente"))
-    .toBe(`${ALERTA} Hoy ya no le enviaré más mensajes de este cliente. Abra Vigía para ver cómo sigue.`);
+  expect(textoDeAlerta(HOY, AHORA, ZONA, "una_cuenta"))
+    .toBe(`${ALERTA} Hoy ya no le enviaré más mensajes sobre una de sus cuentas; sobre el resto, sí. Abra Vigía para ver cómo sigue.`);
+  expect(textoDeAlerta(HOY, AHORA, ZONA, "algunas_cuentas"))
+    .toBe(`${ALERTA} Hoy ya no le enviaré más mensajes sobre algunas de sus cuentas; sobre el resto, sí. Abra Vigía para ver cómo sigue.`);
 });
 
 test("el corte", () => {

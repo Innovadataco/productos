@@ -8,6 +8,7 @@ import {
 } from "./apoyo/avisos-envio";
 
 const OTRA_EN_A: Quien = { cliente: A.id, usuario: OTRA };
+const DOBLE_EN_B: Quien = { cliente: B.id, usuario: DOBLE };
 const AJENA_EN_B: Quien = { cliente: B.id, usuario: AJENA };
 const CANDADO = "SELECT 1 AS x FROM aviso_candado FOR UPDATE";
 let roles: Roles;
@@ -58,6 +59,19 @@ describe("dos agentes a la vez", () => {
       async () => (segundo = await tomar(roles, AJENA_EN_B, b, { totalAlerta: 1, reserva: 0 })));
     expect(espero).toBe(true);
     expect(segundo).toMatchObject({ sale: false, motivo: "tope" });
+  });
+
+  test("dos clientes de la misma persona llegan al tope a la vez: el segundo espera, ve al primero y dice la única", async () => {
+    await destinosPara(roles, DOBLE_EN_B);
+    const [a, b] = [await alerta(roles), await alerta(roles, B.id)];
+    let primero: Tomado | undefined;
+    let segundo: Tomado | undefined;
+    const espero = await conAgenteAbierto(roles, A.id,
+      async (tx) => (primero = await tomarEn(tx, a, DOBLE, { alerta: 1 })),
+      async () => (segundo = await tomar(roles, DOBLE_EN_B, b, { alerta: 1 })));
+    expect(espero).toBe(true);
+    expect(primero).toMatchObject({ sale: true, dice_tope: "una_cuenta" });
+    expect(segundo).toMatchObject({ sale: true, dice_tope: "unica" });
   });
 });
 
