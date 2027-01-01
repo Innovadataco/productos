@@ -16,7 +16,7 @@ import type { Permiso } from "@/x/permisos";
 import type { Constancia } from "./constancia";
 import type { MotivoX } from "./contrato";
 import type { Cierre, DesenlaceRenovacion } from "./desenlace";
-import type { CuentaX, EstadoFila, FilaVisible } from "./tipos";
+import type { CuentaX, EstadoFila } from "./tipos";
 
 export interface PermisoCifrado {
   readonly sobre: Sobre;
@@ -92,18 +92,16 @@ export interface AlmacenWeb {
   tomarIntento(huellas: Huellas, abrirCanje: boolean): Promise<IntentoTomado | "ocupada" | null>;
   /**
    * El intento es de un solo uso: si la fila de ese id ya pasó de `canjeando` y no está `cerrada`, responde `true`
-   * sin escribir. `false`: consta que no quedó (venció o ya no está) y quien llama retira con lo que tiene en memoria.
+   * sin escribir. `false`: consta que no quedó (venció, ya no está o la sesión dejó de ser la misma) y quien llama
+   * retira con lo que tiene en memoria.
    */
   guardarCanje(id: string, permiso: PermisoCifrado): Promise<boolean>;
   cerrarCanje(id: string, cierre: Cierre): Promise<void>;
   /** Solo quien empezó, sin vencer y con la cuenta que ya está fija (o fijándola si es la primera). */
   confirmar(id: string): Promise<boolean>;
+  /** Retira lo que está a medias, solo de quien empezó. Mirar el estado y escribir son un paso: nunca una vigente. */
+  rechazar(id: string): Promise<boolean>;
   pedirRetiro(id: string, motivo: "rechazada" | "pedido"): Promise<boolean>;
-  /**
-   * La abierta; si no hay, la última que se está retirando; si no, la más reciente. Su `revisarEnX` acumula las filas creadas desde la última con `confirmadaEn`, incluida ella;
-   * sin ninguna, todas. Por eso cerrar una fila no borra `confirmadaEn`.
-   */
-  ultima(): Promise<FilaVisible | null>;
   /** El de esa fila, aunque no sea la que se muestra. `null`: no existe o es de otro cliente. */
   estadoDe(id: string): Promise<EstadoFila | null>;
 }

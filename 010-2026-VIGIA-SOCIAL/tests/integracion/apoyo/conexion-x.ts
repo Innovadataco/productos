@@ -5,6 +5,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { crearAlmacenBajaBase } from "@/conexion-x/baja-base";
 import { crearAlmacenWebBase } from "@/conexion-x/almacen-web-base";
+import { conMostrada } from "../../unit/conexion-x/apoyo/mostrada";
 import { conCliente, conClienteDeAgente } from "@/db/con-cliente";
 import type { EstadoFila } from "@/conexion-x/tipos";
 import { uuid, type FabricaAlmacenDeConexion, type FilaCompleta } from "../../unit/conexion-x/apoyo/escenario";
@@ -108,9 +109,11 @@ export function fabricaEnBase(roles: () => Roles): FabricaAlmacenDeConexion {
     let a = 0;
     return {
       clientes: CLIENTES,
-      web: (clienteId, usuarioId) => {
+      web: (clienteId, usuarioId, sesionViva = async () => true) => {
         const db = webs[w++ % 2]!;
-        const web = crearAlmacenWebBase({ clienteId, ahora, ajustes, enTransaccion: (fn) => conCliente(clienteId, usuarioId, fn, db) });
+        const enTransaccion: Parameters<typeof conMostrada>[1] = (fn) => conCliente(clienteId, usuarioId, fn, db);
+        const base = crearAlmacenWebBase({ clienteId, ahora, ajustes, sesionViva: () => sesionViva(), enTransaccion });
+        const web = conMostrada(base, enTransaccion);
         return conElRelojDeLaBateria(web, arranque, ahora);
       },
       agente: (clienteId) => {

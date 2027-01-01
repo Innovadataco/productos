@@ -1,10 +1,11 @@
 /** El almacén de la web en memoria: lo que ese rol puede hacer con las filas de su cliente. */
 import { SIN_CONSTANCIA } from "@/conexion-x/constancia";
-import type { AlmacenWeb, Huellas, IntentoNuevo, PermisoCifrado } from "@/conexion-x/almacen";
-import { motivoPermitido, vencida } from "@/conexion-x/transiciones";
+import type { Huellas, IntentoNuevo, PermisoCifrado } from "@/conexion-x/almacen";
+import { motivoDeRechazo, motivoPermitido, vencida } from "@/conexion-x/transiciones";
 import type { FilaVisible } from "@/conexion-x/tipos";
 import { exigirPermisos, type BaseMemoria, type IntentoGuardado } from "./base-memoria";
 import type { FilaCompleta } from "./escenario";
+import type { AlmacenWebDePrueba } from "./escenario";
 
 const HORA = 3_600_000;
 
@@ -62,7 +63,12 @@ function intentos(b: BaseMemoria, clienteId: string, usuarioId: string) {
   return { guardarIntento, tomarIntento };
 }
 
-export function crearAlmacenWebMemoria(b: BaseMemoria, clienteId: string, usuarioId: string): AlmacenWeb {
+export function crearAlmacenWebMemoria(
+  b: BaseMemoria,
+  clienteId: string,
+  usuarioId: string,
+  sesionViva: () => Promise<boolean> = async () => true,
+): AlmacenWebDePrueba {
   const propia = (id: string) => b.deCliente(clienteId).find((f) => f.id === id);
   const canjeDe = (id: string) => {
     const f = propia(id);
@@ -74,7 +80,7 @@ export function crearAlmacenWebMemoria(b: BaseMemoria, clienteId: string, usuari
     const ya = propia(id);
     if (ya?.iniciadaPor === usuarioId && ya.estado !== "canjeando" && ya.estado !== "cerrada") return true;
     const f = canjeDe(id);
-    if (!f || vencida(f.venceEn, b.ahora())) return false;
+    if (!f || !(await sesionViva()) || vencida(f.venceEn, b.ahora())) return false;
     b.cambiar("web", f, {
       estado: "identificando", permisoSobre: p.sobre, llaveVersion: p.llaveVersion, permisos: p.permisos,
       accesoVenceEn: p.accesoVenceEn, accesoEmitidoEn: b.ahora(), venceEn: new Date(b.ahora().getTime() + b.ajustes.identificarMs),
@@ -93,8 +99,17 @@ export function crearAlmacenWebMemoria(b: BaseMemoria, clienteId: string, usuari
     return true;
   };
 
+  const rechazar = async (id: string) => {
+    const f = propia(id);
+    const motivo = f?.iniciadaPor === usuarioId ? motivoDeRechazo(f.estado) : null;
+    if (!f || !motivo) return false;
+    b.cambiar("web", f, { estado: "por_retirar", motivo });
+    return true;
+  };
+
   return {
     clienteId,
+    rechazar,
     ...intentos(b, clienteId, usuarioId),
     guardarCanje,
     confirmar,
@@ -110,8 +125,8 @@ export function crearAlmacenWebMemoria(b: BaseMemoria, clienteId: string, usuari
     },
     estadoDe: async (id) => propia(id)?.estado ?? null,
     ultima: async () => {
-      // El orden de inserción desempata.
-      const filas = b.deCliente(clienteId).sort((x, y) => x.creadaEn.getTime() - y.creadaEn.getTime());
+      // El orden de inserción es el `orden` de la base.
+      const filas = b.deCliente(clienteId);
       const f = filas.find((x) => !["por_retirar", "cerrada"].includes(x.estado))
         ?? filas.findLast((x) => x.estado === "por_retirar") ?? filas.at(-1);
       // Solo hay una abierta por cliente: el orden de creación es el de confirmación.

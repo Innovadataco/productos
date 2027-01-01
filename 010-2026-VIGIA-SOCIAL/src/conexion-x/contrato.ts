@@ -46,7 +46,7 @@ export type CuentaMostrada = { usuario: string; nombre: string };
  */
 export type ConexionMostradaX =
   | { situacion: "sin_conectar" }
-  | { situacion: "comprobando"; id: string; revisarEnX: boolean }
+  | { situacion: "comprobando"; id: string; puedeRechazar: boolean; revisarEnX: boolean }
   | {
       situacion: "por_confirmar";
       id: string;
@@ -59,4 +59,7 @@ export type ConexionMostradaX =
   | { situacion: "retirando"; motivo: MotivoX; revisarEnX: boolean }
   | { situacion: "desconectada"; motivo: MotivoX; revisarEnX: boolean };
 export type CuerpoEstadoX = { estado: "conexion"; conexion: ConexionMostradaX } | { estado: "sin_sesion" };
-export type AvisoRetorno = "denegada" | "no_vale" | "sin_sesion" | "ocupada" | "fallo";
+export type CuerpoDeX = CuerpoEmpezarX | CuerpoConfirmarX | CuerpoRetirarX | CuerpoEstadoX;
+/** Lista cerrada de lo que el retorno pone en `?aviso=`. */
+export const AVISOS_RETORNO = Object.freeze(["denegada", "no_vale", "sin_sesion", "ocupada", "fallo"] as const);
+export type AvisoRetorno = (typeof AVISOS_RETORNO)[number];

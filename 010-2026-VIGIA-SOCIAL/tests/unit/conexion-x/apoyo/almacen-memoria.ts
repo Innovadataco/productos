@@ -36,7 +36,7 @@ export function crearEscenarioMemoria(o: Parameters<FabricaAlmacenDeConexion>[0]
   const cliente = (n: number) => ({ id: uuid(500 + n), usuarios: [uuid(600 + n), uuid(700 + n)] as const });
   return {
     clientes: [cliente(1), cliente(2)],
-    web: (clienteId, usuarioId) => crearAlmacenWebMemoria(b, clienteId, usuarioId),
+    web: (clienteId, usuarioId, sesionViva) => crearAlmacenWebMemoria(b, clienteId, usuarioId, sesionViva),
     agente: (clienteId) => crearAlmacenAgenteMemoria(b, clienteId),
     baja: (clienteId) => crearAlmacenBajaMemoria(b, clienteId),
     volcar: async (clienteId) => b.deCliente(clienteId),

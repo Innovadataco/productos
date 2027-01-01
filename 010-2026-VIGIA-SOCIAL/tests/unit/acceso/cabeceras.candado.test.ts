@@ -6,7 +6,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import { problemasDeCabeceras, type Archivo } from "../../apoyo/cabeceras";
+import { problemasDeCabeceras, problemasDelLectorDeConsulta, type Archivo } from "../../apoyo/cabeceras";
+import { problemasDeCaminoUnico } from "../../apoyo/camino-unico";
 import { PLAZO_DE_TODO_SRC_MS } from "../../apoyo/plazo";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
@@ -81,6 +82,70 @@ describe("lo que no es un problema", () => {
   });
 });
 
+describe("la consulta del retorno de X", () => {
+  const LECTOR = "src/conexion-x/consulta-del-pedido.ts";
+  const SOLO =
+    "export function consultaDe(request: Request): URLSearchParams {\n  return new URL(request.url).searchParams;\n}";
+  const SERVIDOR = { ruta: "src/conexion-x/servidor.ts", contenido: 'import { consultaDe } from "./consulta-del-pedido";' };
+  const juzgar = (contenido: string, otros: readonly Archivo[] = [SERVIDOR]) =>
+    problemasDelLectorDeConsulta([{ ruta: LECTOR, contenido }, ...otros]);
+
+  test("su archivo puede leer la consulta, y solo lo importa el servidor", () => {
+    const conNota = `/** Nota. */\n${SOLO}`;
+    expect(juzgar(conNota)).toEqual([]);
+    expect(revisar(conNota, LECTOR)).toEqual([]);
+  });
+
+  test.each([["src/app/x.ts"], ["src/conexion-x/servidor.ts"]])("%s no puede leerla por su cuenta", (ruta) => {
+    expect(revisar(SOLO, ruta)).toHaveLength(1);
+  });
+
+  test("cae si el archivo no existe", () => {
+    expect(problemasDelLectorDeConsulta([SERVIDOR])).toHaveLength(1);
+  });
+
+  test.each([
+    ["una importación", `import "server-only";\n${SOLO}`],
+    ["otra declaración", `${SOLO}\nconst otra = 1;`],
+    ["otra exportación", `${SOLO}\nexport default consultaDe;`],
+    ["otra sentencia dentro", SOLO.replace("{\n", "{\n  anotar(request);\n")],
+    ["sin exportar", SOLO.replace("export ", "")],
+    ["por omisión", SOLO.replace("export ", "export default ")],
+    ["asíncrona", SOLO.replace("export ", "export async ")],
+    ["un segundo parámetro", SOLO.replace("Request)", "Request, otro: string)")],
+    ["un valor por omisión", SOLO.replace("request: Request", "request: Request = anterior(request)")],
+    ["otro nombre de parámetro", SOLO.replaceAll("request", "r")],
+    ["el parámetro con otro nombre y leyendo otra cosa", SOLO.replace("request: Request", "pedido: Request")],
+    ["una sentencia después de la lectura", SOLO.replace("searchParams;\n", "searchParams;\n  anotar(request);\n")],
+    ["el origen", SOLO.replace("searchParams;", "origin;")],
+    ["la dirección entera", SOLO.replace(".searchParams;", ";")],
+    ["como base de otra", SOLO.replace("new URL(request.url)", 'new URL("/x", request.url)')],
+    ["nextUrl", SOLO.replace("new URL(request.url)", "request.nextUrl")],
+    ["una constante en su lugar", "export const consultaDe = 1;"],
+  ])("cae con %s", (_caso, contenido) => {
+    expect(juzgar(contenido).length).toBeGreaterThan(0);
+  });
+
+  test.each([
+    ["con alias", "src/app/x.ts", 'import { consultaDe } from "@/conexion-x/consulta-del-pedido";'],
+    ["con ruta relativa", "src/conexion-x/volver.ts", 'import { consultaDe } from "./consulta-del-pedido";'],
+    ["con extensión", "src/app/x.ts", 'import { consultaDe } from "../conexion-x/consulta-del-pedido.js";'],
+    ["entero", "src/app/x.ts", 'import * as c from "@/conexion-x/consulta-del-pedido";'],
+    ["dinámico", "src/app/x.ts", 'const c = await import("@/conexion-x/consulta-del-pedido");'],
+    ["con require", "src/app/x.ts", 'const c = require("@/conexion-x/consulta-del-pedido");'],
+    ["reexportado por otro", "src/app/x.ts", 'export { consultaDe } from "@/conexion-x/consulta-del-pedido";'],
+    ["reexportado entero", SERVIDOR.ruta, 'export * from "./consulta-del-pedido";'],
+    ["reexportado por el servidor", SERVIDOR.ruta, 'export { consultaDe } from "./consulta-del-pedido";'],
+  ])("cae si alguien lo trae %s", (_caso, ruta, contenido) => {
+    expect(juzgar(SOLO, [{ ruta, contenido }])).toHaveLength(1);
+  });
+
+  test("el servidor tampoco puede volver a sacarla", () => {
+    const contenido = 'import { consultaDe } from "./consulta-del-pedido";\nexport { consultaDe };';
+    expect(problemasDeCaminoUnico([{ ruta: SERVIDOR.ruta, contenido }])).toHaveLength(1);
+  });
+});
+
 describe("el src/ real", () => {
   const archivos: Archivo[] = readdirSync(join(RAIZ, "src"), { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile() && /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/.test(e.name))
@@ -93,5 +158,6 @@ describe("el src/ real", () => {
 
   test("no tiene nada de lo prohibido", () => {
     expect(problemasDeCabeceras(archivos)).toEqual([]);
+    expect(problemasDelLectorDeConsulta(archivos)).toEqual([]);
   }, PLAZO_DE_TODO_SRC_MS);
 });

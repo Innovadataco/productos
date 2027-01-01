@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { crearAtencion } from "@/agente/atender-conexion";
 import type { PiezasDeConexion } from "@/agente/ciclos";
-import type { LlaveGuardada } from "@/agente/lector-de-cliente";
+import type { LlaveGuardada } from "@/cifrado/llave-vigente";
 import type { Llavero } from "@/cifrado/llavero";
 import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";

@@ -10,7 +10,7 @@ import { relojReal, type Reloj } from "@/agente/reloj";
 import { clientesActivos } from "@/db/con-cliente";
 import type { Proveedor } from "@/ia/contrato";
 import { crearRegistro } from "@/registro/log";
-import { crearDependenciasX } from "@/agente/dependencias-x";
+import { crearDependenciasX } from "@/conexion-x/dependencias-x";
 import { crearXCronologia } from "../unit/lectura/apoyo/x-cronologia";
 import { respuestaToken } from "../unit/x/apoyo/oauth-simulado";
 import {

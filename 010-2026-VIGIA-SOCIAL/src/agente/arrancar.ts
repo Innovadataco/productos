@@ -10,7 +10,7 @@ import { relojReal, type Reloj } from "@/agente/reloj";
 import { obtenerLlavero, type Llavero } from "@/cifrado/llavero";
 import { clientesActivos, conClienteDeAgente } from "@/db/con-cliente";
 import type { Registro } from "@/registro/log";
-import { crearDependenciasX } from "@/agente/dependencias-x";
+import { crearDependenciasX } from "@/conexion-x/dependencias-x";
 import type { DependenciasX } from "@/x/transporte";
 
 export interface OpcionesDeArranque {

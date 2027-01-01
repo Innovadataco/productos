@@ -8,6 +8,7 @@
  * las cabeceras recorridas enteras (`for … of request.headers`).
  */
 import ts from "typescript";
+import { importadoresDe } from "./camino-unico";
 
 /** `ruta` es relativa a la raíz del producto, con `/`. */
 export type Archivo = { ruta: string; contenido: string };
@@ -23,6 +24,11 @@ const NOMBRES_DE_PEDIDO = ["request", "req"];
 const TIPOS_DE_PEDIDO = ["Request", "NextRequest"];
 const METODOS_DE_RUTA = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 const CONTENEDORES_DE_CABECERAS = ["headers", "cabeceras"];
+/** X devuelve el navegador con el código en la consulta: es lo único que se toma de la dirección, y solo aquí. */
+const LECTOR_DE_LA_CONSULTA = "src/conexion-x/consulta-del-pedido";
+const ARCHIVO_DEL_LECTOR = `${LECTOR_DE_LA_CONSULTA}.ts`;
+const UNICO_QUE_LO_IMPORTA = "src/conexion-x/servidor.ts";
+const LECTURA = "return new URL(request.url).searchParams;";
 
 export function problemasDeCabeceras(archivos: readonly Archivo[]): Problema[] {
   return archivos.filter((a) => a.ruta.startsWith(RAIZ_ANALIZADA)).flatMap(problemasDeArchivo);
@@ -34,9 +40,35 @@ function problemasDeArchivo({ ruta, contenido }: Archivo): Problema[] {
   const pedidos = new Set([...NOMBRES_DE_PEDIDO, ...nodos.flatMap(parametrosDePedido)]);
   return nodos.flatMap((nodo) => {
     const motivo = motivoDe(nodo, pedidos);
-    if (!motivo) return [];
+    if (!motivo || (ruta === ARCHIVO_DEL_LECTOR && soloLaConsulta(nodo))) return [];
     return [{ ruta, linea: arbol.getLineAndCharacterOfPosition(nodo.getStart(arbol)).line + 1, motivo }];
   });
+}
+
+/** Su única sentencia: una función exportada que recibe `request` y devuelve la consulta. */
+function soloExportaLaLectura(contenido: string): boolean {
+  const arbol = ts.createSourceFile(ARCHIVO_DEL_LECTOR, contenido, ts.ScriptTarget.Latest, true);
+  const [funcion, ...demas] = arbol.statements;
+  if (demas.length > 0 || !funcion || !ts.isFunctionDeclaration(funcion) || funcion.asteriskToken) return false;
+  const marcas = ts.getModifiers(funcion) ?? [];
+  if (marcas.length !== 1 || marcas[0]?.kind !== ts.SyntaxKind.ExportKeyword) return false;
+  const [pedido, ...otros] = funcion.parameters;
+  if (otros.length > 0 || !pedido || pedido.initializer || pedido.name.getText(arbol) !== "request") return false;
+  const [lectura, ...resto] = funcion.body?.statements ?? [];
+  return resto.length === 0 && lectura?.getText(arbol) === LECTURA;
+}
+
+/** El archivo de la excepción existe, no tiene nada más y solo lo importa el servidor, sin reexportarlo. */
+export function problemasDelLectorDeConsulta(archivos: readonly Archivo[]): Problema[] {
+  const lector = archivos.find((a) => a.ruta === ARCHIVO_DEL_LECTOR);
+  const deForma = (motivo: string) => [{ ruta: ARCHIVO_DEL_LECTOR, linea: 1, motivo }];
+  const forma = !lector
+    ? deForma("falta el archivo que lee la consulta del retorno")
+    : soloExportaLaLectura(lector.contenido) ? [] : deForma(`solo puede exportar la función que hace: ${LECTURA}`);
+  const ajenos = importadoresDe(archivos, LECTOR_DE_LA_CONSULTA)
+    .filter((i) => i.ruta !== UNICO_QUE_LO_IMPORTA || i.reexporta)
+    .map(({ ruta, linea }) => ({ ruta, linea, motivo: `la consulta del pedido solo la importa ${UNICO_QUE_LO_IMPORTA}` }));
+  return [...forma, ...ajenos];
 }
 
 /** Una sola lista para todo el árbol: juntar una por nivel copiaba cada nodo tantas veces como su profundidad. */
@@ -139,6 +171,15 @@ function esPedido(expresion: ts.Expression, pedidos: ReadonlySet<string>): boole
   if (ts.isPropertyAccessExpression(nodo)) return NOMBRES_DE_PEDIDO.includes(nodo.name.text);
   if (!ts.isCallExpression(nodo) || !ts.isPropertyAccessExpression(nodo.expression)) return false;
   return nodo.expression.name.text === "clone" && esPedido(nodo.expression.expression, pedidos);
+}
+
+/** Exactamente `new URL(<pedido>.url).searchParams`: el anfitrión y la ruta se descartan. */
+function soloLaConsulta(nodo: ts.Node): boolean {
+  if (!ts.isPropertyAccessExpression(nodo) || nodo.name.text !== "url") return false;
+  const url = nodo.parent;
+  if (!ts.isNewExpression(url) || url.arguments?.length !== 1 || url.arguments[0] !== nodo) return false;
+  if (!ts.isIdentifier(url.expression) || url.expression.text !== "URL") return false;
+  return ts.isPropertyAccessExpression(url.parent) && url.parent.name.text === "searchParams";
 }
 
 /** `x.nombre` o `x["nombre"]`. */

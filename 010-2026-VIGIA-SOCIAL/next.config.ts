@@ -46,6 +46,8 @@ const nextConfig: NextConfig = {
   pageExtensions: extensionesDePagina(process.env),
   distDir: carpetaDeSalida(process.env),
   poweredByHeader: false,
+  // `next dev` anota cada pedido con su consulta, y la del retorno de X lleva el código. Compara contra ruta y consulta.
+  logging: { incomingRequests: { ignore: [/^\/api\/x\/retorno(?:\?|$)/] } },
   // `next dev` no escribe instrucciones para agentes de IA en AGENTS.md (ese archivo tiene dueño).
   agentRules: false,
   experimental: {

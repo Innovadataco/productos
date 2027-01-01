@@ -19,3 +19,13 @@ export function vivasSegun(filas: readonly FilaSimulada[], sql: string, valores:
   const vivas = filas.filter((f) => f.estado !== "cerrada" && condiciones.every(([t, vale]) => !sql.includes(t) || vale(f)));
   return /LIMIT 1\b/.test(sql) ? vivas.slice(0, 1) : vivas;
 }
+
+/** Las tres consultas de la web, por su forma: por id, la abierta y la que se muestra (con la duda). */
+export function deLaWeb(filas: readonly FilaSimulada[], sql: string, valores: readonly unknown[]): FilaSimulada[] {
+  const abierta = filas.find((f) => ABIERTAS.includes(f.estado as string));
+  if (sql.includes("AND id = $1")) return filas.filter((f) => f.id === valores[0]).slice(0, 1);
+  if (!sql.includes("prioridad")) return abierta ? [abierta] : [];
+  const mostrada = abierta ?? filas.findLast((f) => f.estado === "por_retirar") ?? filas.at(-1);
+  const desde = Math.max(0, filas.findLastIndex((f) => f.confirmadaEn));
+  return mostrada ? [{ ...mostrada, revisarEnX: filas.slice(desde).some((f) => f.revisarEnX) }] : [];
+}

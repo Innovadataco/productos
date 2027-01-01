@@ -5,8 +5,8 @@ import type { Reloj } from "@/agente/reloj";
 import { crearAlmacenQueEncola } from "@/analisis/almacen-que-encola";
 import { encolar } from "@/analisis/encolar";
 import type { Llavero } from "@/cifrado/llavero";
+import { leerLlave, type LlaveGuardada } from "@/cifrado/llave-vigente";
 import type { Transaccion } from "@/db/con-cliente";
-import { ErrorMostrable } from "@/errores";
 import { leerAjustesDeContador, leerAjustesDePausa } from "@/gasto/ajustes";
 import { crearContador } from "@/gasto/contador";
 import type { EnTransaccion } from "@/gasto/transaccion";
@@ -33,26 +33,6 @@ export interface DepsLector {
 const MINUTO_MS = 60_000;
 /** Más de lo que trae una lectura casi siempre; lo que quede lo encola el ciclo de borrar, cada minuto. */
 const RECIEN_LEIDAS = 500;
-
-export interface LlaveGuardada {
-  readonly version: number;
-  readonly sobre: unknown;
-}
-
-export class ErrorSinLlaveVigente extends ErrorMostrable {
-  constructor() {
-    super("El cliente no tiene una llave vigente.");
-    this.name = "ErrorSinLlaveVigente";
-  }
-}
-
-/** La vigente del cliente de la transacción. */
-export async function leerLlave(tx: Transaccion): Promise<LlaveGuardada> {
-  const [fila] = await tx.$queryRaw<LlaveGuardada[]>`
-    SELECT version, sobre FROM llave_cliente WHERE sobre IS NOT NULL ORDER BY version DESC LIMIT 1`;
-  if (!fila) throw new ErrorSinLlaveVigente();
-  return fila;
-}
 
 const preparar = (entorno?: Entorno) => async (tx: Transaccion) => ({
   llave: await leerLlave(tx),

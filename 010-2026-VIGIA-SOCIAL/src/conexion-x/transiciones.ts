@@ -71,6 +71,12 @@ export function pasoPorVencimiento(estado: EstadoFila): { readonly a: EstadoFila
   }
 }
 
+/** Con qué motivo retira la web lo que está a medias; `null`: ahí no se puede rechazar. */
+export function motivoDeRechazo(estado: EstadoFila): "rechazada" | "pedido" | null {
+  if (estado === "por_confirmar") return "rechazada";
+  return estado === "identificando" ? "pedido" : null;
+}
+
 export function vencida(venceEn: Date | null, ahora: Date): boolean {
   return venceEn !== null && venceEn.getTime() <= ahora.getTime();
 }

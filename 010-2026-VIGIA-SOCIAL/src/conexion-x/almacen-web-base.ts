@@ -1,17 +1,22 @@
 /**
  * El almacén de la web sobre PostgreSQL. No lee `permiso_sobre` ni el turno: su rol no tiene esas columnas. El
- * cliente y el usuario son los de la transacción (`vs010_cliente_actual()` y `vs010_usuario_actual()`).
+ * cliente y el usuario son los de la transacción (`vs010_cliente_actual()` y `vs010_usuario_actual()`). Ninguna
+ * consulta trae más de una fila. «La más reciente» es la de mayor `orden`, que pone la base: no depende del reloj.
  */
 import type { Transaccion } from "@/db/con-cliente";
 import type { Sobre } from "@/cifrado/sobre";
 import type { AlmacenWeb, Huellas, IntentoNuevo, PermisoCifrado } from "./almacen";
 import { cambiarFila, conBloqueo, exigirPermisos, type DepsBaseX } from "./base-comun";
 import type { MotivoX } from "./contrato";
-import { motivoPermitido, pasoPorVencimiento, vencida } from "./transiciones";
+import { motivoDeRechazo, motivoPermitido, pasoPorVencimiento, vencida } from "./transiciones";
 import type { EstadoFila, FilaVisible } from "./tipos";
 
+export interface DepsAlmacenWeb extends DepsBaseX {
+  /** Dentro de la transacción que guarda: `false` si la sesión ya no es la misma. */
+  readonly sesionViva: (tx: Transaccion) => Promise<boolean>;
+}
+
 const HORA_MS = 3_600_000;
-const ABIERTAS: readonly EstadoFila[] = ["canjeando", "identificando", "por_confirmar", "vigente"];
 
 interface FilaWeb {
   readonly id: string;
@@ -25,39 +30,61 @@ interface FilaWeb {
   readonly cuentaId: string | null;
   readonly cuentaUsuario: string | null;
   readonly cuentaNombre: string | null;
-  readonly revisarEnX: boolean;
 }
 
-/** Las del cliente, en el orden en que se crearon. */
-const filasDe = (tx: Transaccion) => tx.$queryRaw<FilaWeb[]>`
-  SELECT id::text AS id, estado, motivo, iniciada_por::text AS "iniciadaPor",
+const COLUMNAS = `id::text AS id, estado, motivo, iniciada_por::text AS "iniciadaPor",
     COALESCE(iniciada_por = vs010_usuario_actual(), false) AS mia, creada_en AS "creadaEn", vence_en AS "venceEn",
     confirmada_en AS "confirmadaEn", cuenta_x_id AS "cuentaId", cuenta_usuario AS "cuentaUsuario",
-    cuenta_nombre AS "cuentaNombre", revisar_en_x AS "revisarEnX"
-  FROM x_autorizacion ORDER BY creada_en, orden`;
+    cuenta_nombre AS "cuentaNombre"`;
+// En un `SELECT` aparte, la función se evalúa una vez y no por fila.
+const DEL_CLIENTE = "FROM x_autorizacion WHERE cliente_id = (SELECT vs010_cliente_actual())";
+const ES_ABIERTA = "estado IN ('canjeando', 'identificando', 'por_confirmar', 'vigente')";
 
-const propia = async (tx: Transaccion, id: string) => (await filasDe(tx)).find((f) => f.id === id);
+const POR_ID = `SELECT ${COLUMNAS} ${DEL_CLIENTE} AND id = $1::text::uuid LIMIT 1`;
+const ABIERTA = `SELECT ${COLUMNAS} ${DEL_CLIENTE} AND ${ES_ABIERTA} LIMIT 1`;
+/**
+ * La abierta; si no, la última que se está retirando; si no, la más reciente. En una sola sentencia para que todo
+ * salga de la misma foto, también la duda, que se acumula desde la última confirmada.
+ */
+const MOSTRADA = `SELECT f.*, EXISTS (
+    SELECT 1 ${DEL_CLIENTE} AND revisar_en_x AND orden >= COALESCE(
+      (SELECT orden ${DEL_CLIENTE} AND confirmada_en IS NOT NULL ORDER BY orden DESC LIMIT 1), 0)
+  ) AS "revisarEnX"
+  FROM (
+    (SELECT ${COLUMNAS}, 1 AS prioridad ${DEL_CLIENTE} AND ${ES_ABIERTA} LIMIT 1)
+    UNION ALL (SELECT ${COLUMNAS}, 2 AS prioridad ${DEL_CLIENTE} AND estado = 'por_retirar' ORDER BY orden DESC LIMIT 1)
+    UNION ALL (SELECT ${COLUMNAS}, 3 AS prioridad ${DEL_CLIENTE} ORDER BY orden DESC LIMIT 1)
+  ) AS f ORDER BY f.prioridad LIMIT 1`;
 
-/** Mueve lo vencido antes de decidir nada: lo que nadie barrió no bloquea ni se confirma. */
-async function apartar(d: DepsBaseX, tx: Transaccion): Promise<void> {
-  const ahora = d.ahora();
-  for (const f of (await filasDe(tx)).filter((x) => vencida(x.venceEn, ahora))) {
-    const paso = pasoPorVencimiento(f.estado);
-    if (!paso) continue;
-    const extra = paso.a === "cerrada" ? { revisar_en_x: true } : {};
-    await cambiarFila(tx, f, { estado: paso.a, motivo: paso.motivo, ...extra });
-  }
+async function propia(tx: Transaccion, id: string): Promise<FilaWeb | undefined> {
+  const [fila] = await tx.$queryRawUnsafe<FilaWeb[]>(POR_ID, id);
+  return fila;
 }
 
-const abierta = async (tx: Transaccion) => (await filasDe(tx)).find((f) => ABIERTAS.includes(f.estado));
+/**
+ * La abierta, después de mover lo vencido: lo que nadie barrió no bloquea. La base no admite dos abiertas y solo
+ * las que están a medias tienen plazo, así que basta con mirar esa.
+ */
+async function abiertaSinLoVencido(d: DepsBaseX, tx: Transaccion): Promise<FilaWeb | undefined> {
+  const [f] = await tx.$queryRawUnsafe<FilaWeb[]>(ABIERTA);
+  if (!f || !vencida(f.venceEn, d.ahora())) return f;
+  const paso = pasoPorVencimiento(f.estado);
+  if (!paso) return f;
+  const extra = paso.a === "cerrada" ? { revisar_en_x: true } : {};
+  await cambiarFila(tx, f, { estado: paso.a, motivo: paso.motivo, ...extra });
+  return undefined;
+}
 
+/** Las filas de la última hora, contando solo hasta el tope, más los intentos vivos. */
 async function contarCanjes(d: DepsBaseX, tx: Transaccion): Promise<number> {
   const ahora = d.ahora();
   const desde = new Date(ahora.getTime() - HORA_MS);
-  const recientes = (await filasDe(tx)).filter((f) => f.creadaEn > desde).length;
+  const [recientes] = await tx.$queryRaw<Array<{ n: number }>>`
+    SELECT count(*)::int AS n FROM (SELECT 1 FROM x_autorizacion WHERE cliente_id = (SELECT vs010_cliente_actual())
+      AND creada_en > ${desde.toISOString()}::text::timestamptz LIMIT ${d.ajustes.canjesPorHora}::int) AS recientes`;
   const [vivos] = await tx.$queryRaw<Array<{ n: number }>>`
     SELECT count(*)::int AS n FROM x_intento WHERE vence_en > ${ahora.toISOString()}::text::timestamptz`;
-  return recientes + (vivos?.n ?? 0);
+  return (recientes?.n ?? 0) + (vivos?.n ?? 0);
 }
 
 const DICE_LA_ABIERTA: Partial<Record<EstadoFila, "ya_conectada" | "por_confirmar">> = {
@@ -67,8 +94,7 @@ const DICE_LA_ABIERTA: Partial<Record<EstadoFila, "ya_conectada" | "por_confirma
 
 const guardarIntento = (d: DepsBaseX) => (n: IntentoNuevo) =>
   conBloqueo(d, async (tx) => {
-    await apartar(d, tx);
-    const ya = await abierta(tx);
+    const ya = await abiertaSinLoVencido(d, tx);
     if (ya) return DICE_LA_ABIERTA[ya.estado] ?? ("comprobando" as const);
     // Repetir «empezar» reemplaza el intento propio. Los canjes ya hechos siguen contando para el tope.
     await tx.$executeRaw`DELETE FROM x_intento WHERE usuario_id = vs010_usuario_actual()`;
@@ -100,18 +126,19 @@ const tomarIntento = (d: DepsBaseX) => (h: Huellas, abrirCanje: boolean) =>
       RETURNING id::text AS id, verificador_sobre AS "verificadorSobre", llave_version AS "llaveVersion"`;
     if (!i) return null;
     if (!abrirCanje) return i;
-    await apartar(d, tx);
-    if (await abierta(tx)) return "ocupada" as const;
+    if (await abiertaSinLoVencido(d, tx)) return "ocupada" as const;
     await insertarCanje(d, tx, i.id);
     return i;
   });
 
-const guardarCanje = (d: DepsBaseX) => async (id: string, p: PermisoCifrado) => {
+const guardarCanje = (d: DepsAlmacenWeb) => async (id: string, p: PermisoCifrado) => {
   exigirPermisos(p);
   return conBloqueo(d, async (tx) => {
     const f = await propia(tx, id);
     if (!f || !f.mia || f.estado === "cerrada") return false;
     if (f.estado !== "canjeando") return true;
+    // Con el bloqueo tomado: la sesión pudo cerrarse o cambiar de cliente mientras X contestaba.
+    if (!(await d.sesionViva(tx))) return false;
     const ahora = d.ahora();
     if (vencida(f.venceEn, ahora)) return false;
     return cambiarFila(tx, f, {
@@ -140,41 +167,49 @@ const confirmar = (d: DepsBaseX) => (id: string) =>
     return cambiarFila(tx, f, { estado: "vigente", vence_en: null, confirmada_en: ahora });
   });
 
-function visible(f: FilaWeb, revisarEnX: boolean): FilaVisible {
+function visible(f: FilaWeb & { readonly revisarEnX: boolean }): FilaVisible {
   const cuenta = f.cuentaId && f.cuentaUsuario !== null && f.cuentaNombre !== null
     ? { id: f.cuentaId, usuario: f.cuentaUsuario, nombre: f.cuentaNombre }
     : null;
   return {
     id: f.id, estado: f.estado, motivo: f.motivo, iniciadaPor: f.iniciadaPor, creadaEn: f.creadaEn,
-    venceEn: f.venceEn, confirmadaEn: f.confirmadaEn, cuenta, revisarEnX,
+    venceEn: f.venceEn, confirmadaEn: f.confirmadaEn, cuenta, revisarEnX: f.revisarEnX,
   };
 }
 
-const ultima = (d: DepsBaseX) => () =>
-  d.enTransaccion(async (tx) => {
-    const filas = await filasDe(tx);
-    const f = filas.find((x) => ABIERTAS.includes(x.estado))
-      ?? filas.findLast((x) => x.estado === "por_retirar") ?? filas.at(-1);
-    // La duda se acumula desde la última conexión confirmada.
-    const desde = Math.max(0, filas.findLastIndex((x) => x.confirmadaEn !== null));
-    return f ? visible(f, filas.slice(desde).some((x) => x.revisarEnX)) : null;
+/**
+ * La abierta; si no hay, la última que se está retirando; si no, la más reciente. Su `revisarEnX` acumula las filas
+ * creadas desde la última con `confirmadaEn`, incluida ella (sin ninguna, todas): por eso cerrar una fila no la borra.
+ * Solo lee: sirve también en una transacción de solo lectura.
+ */
+export async function leerMostrada(tx: Transaccion): Promise<FilaVisible | null> {
+  const [f] = await tx.$queryRawUnsafe<Array<FilaWeb & { readonly revisarEnX: boolean }>>(MOSTRADA);
+  return f ? visible(f) : null;
+}
+
+const rechazar = (d: DepsBaseX) => (id: string) =>
+  conBloqueo(d, async (tx) => {
+    const f = await propia(tx, id);
+    const motivo = f?.mia ? motivoDeRechazo(f.estado) : null;
+    return f && motivo ? cambiarFila(tx, f, { estado: "por_retirar", motivo }) : false;
   });
 
-export function crearAlmacenWebBase(d: DepsBaseX): AlmacenWeb {
+export function crearAlmacenWebBase(d: DepsAlmacenWeb): AlmacenWeb {
   return {
     clienteId: d.clienteId,
     guardarIntento: guardarIntento(d),
     tomarIntento: tomarIntento(d),
     guardarCanje: guardarCanje(d),
     confirmar: confirmar(d),
-    ultima: ultima(d),
+    rechazar: rechazar(d),
     estadoDe: (id) => d.enTransaccion(async (tx) => (await propia(tx, id))?.estado ?? null),
     cerrarCanje: (id, c) =>
       conBloqueo(d, async (tx) => {
         const f = await propia(tx, id);
         if (!f || !f.mia || f.estado !== "canjeando") return;
         // Un motivo que no es de la web lo rechaza el disparador.
-        await cambiarFila(tx, f, { estado: "cerrada", motivo: c.motivo, revisar_en_x: c.revisarEnX || f.revisarEnX });
+        const revisar = c.revisarEnX ? { revisar_en_x: true } : {};
+        await cambiarFila(tx, f, { estado: "cerrada", motivo: c.motivo, ...revisar });
       }),
     pedirRetiro: (id, motivo) =>
       conBloqueo(d, async (tx) => {

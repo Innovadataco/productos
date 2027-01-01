@@ -82,7 +82,13 @@ async function guardar(d: DepsWeb, app: AppX, id: string, a: Autorizacion): Prom
     async () => {
       // Si lanza es la base fallando: se reintenta como el guardado.
       if (!(await d.sesion.sigue())) return "sin_sesion";
-      return (await d.almacen.guardarCanje(id, permiso)) ? "guardado" : "fallo";
+      try {
+        return (await d.almacen.guardarCanje(id, permiso)) ? "guardado" : "fallo";
+      } catch (error) {
+        // Con la sesión cerrada la base ya no se abre: no serviría mirar cómo quedó, y el permiso se retira.
+        if (!(await d.sesion.sigue())) return "sin_sesion";
+        throw error;
+      }
     },
     (error) => anotar(d, "no se pudo guardar el permiso de X", error),
   );
@@ -139,6 +145,7 @@ export async function volver(d: DepsWeb, p: URLSearchParams): Promise<AvisoRetor
     return await procesar(d, p);
   } catch (error) {
     anotar(d, "falló el retorno de X", error);
-    return "fallo";
+    // La puerta de la base se cierra con la sesión: eso no es una falla.
+    return (await d.sesion.sigue().catch(() => true)) ? "fallo" : "sin_sesion";
   }
 }

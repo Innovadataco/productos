@@ -279,6 +279,78 @@ function loQueSeMuestra(fabrica: FabricaAlmacenDeConexion) {
   });
 }
 
+function sesionAlGuardar(fabrica: FabricaAlmacenDeConexion) {
+  const m = usarEscenario(fabrica);
+  const conSesion = (viva: () => Promise<boolean>) => m().web(m().a.id, m().a.usuarios[0], viva);
+
+  test("sin la sesión viva no guarda nada", async () => {
+    const id = await m().canjeando(1);
+    expect(await conSesion(async () => false).guardarCanje(id, permiso("x"))).toBe(false);
+    expect(await m().fila()).toMatchObject({ estado: "canjeando", permisoSobre: null });
+  });
+
+  test("si no se puede comprobar, lanza y no guarda", async () => {
+    const id = await m().canjeando(1);
+    const rota = conSesion(() => Promise.reject(new Error("base")));
+    await expect(rota.guardarCanje(id, permiso("x"))).rejects.toThrow("base");
+    expect((await m().fila()).estado).toBe("canjeando");
+  });
+
+  test("lo que ya quedó guardado se sigue diciendo guardado, sin escribir otra vez", async () => {
+    const id = await m().identificando(1);
+    const antes = await m().fila();
+    expect(await conSesion(async () => false).guardarCanje(id, permiso("otro"))).toBe(true);
+    expect(await m().fila()).toEqual(antes);
+  });
+}
+
+function rechazo(fabrica: FabricaAlmacenDeConexion) {
+  const m = usarEscenario(fabrica);
+
+  test.each([
+    ["porConfirmar", "rechazada"],
+    ["identificando", "pedido"],
+  ] as const)("en %s, quien empezó la retira con «%s», una sola vez", async (paso, motivo) => {
+    const id = await m()[paso](1);
+    expect(await m().wa.rechazar(id)).toBe(true);
+    expect(await m().fila()).toMatchObject({ estado: "por_retirar", motivo });
+    expect(await m().wa.rechazar(id)).toBe(false);
+  });
+
+  test.each(["canjeando", "conectada"] as const)("en %s no vale: nada cambia", async (paso) => {
+    const id = await m()[paso](1);
+    const antes = await m().fila();
+    expect(await m().wa.rechazar(id)).toBe(false);
+    expect(await m().fila()).toEqual(antes);
+  });
+
+  test("otro usuario del cliente y otro cliente no pueden", async () => {
+    const { web, a, b } = m();
+    const id = await m().porConfirmar(1);
+    expect(await web(a.id, a.usuarios[1]).rechazar(id)).toBe(false);
+    expect(await web(b.id, b.usuarios[0]).rechazar(id)).toBe(false);
+    expect((await m().fila()).estado).toBe("por_confirmar");
+  });
+
+  test("confirmar y rechazar a la vez: gana uno solo", async () => {
+    const id = await m().porConfirmar(1);
+    const r = await Promise.all([m().otraWeb().confirmar(id), m().otraWeb().rechazar(id)]);
+    expect(r.filter(Boolean)).toHaveLength(1);
+  });
+}
+
+function laMasReciente(fabrica: FabricaAlmacenDeConexion) {
+  const m = usarEscenario(fabrica);
+
+  test("es la última que se creó, aunque el reloj haya retrocedido", async () => {
+    await m().wa.cerrarCanje(await m().canjeando(1), { motivo: "codigo_rechazado", revisarEnX: false });
+    m().avanzar(-2 * 3_600_000);
+    const id = await m().canjeando(2);
+    await m().wa.cerrarCanje(id, { motivo: "permisos", revisarEnX: false });
+    expect(await m().wa.ultima()).toMatchObject({ id, motivo: "permisos" });
+  });
+}
+
 export function contratoDeLaWeb(fabrica: FabricaAlmacenDeConexion): void {
   describe("lo que se muestra", () => loQueSeMuestra(fabrica));
   describe("intento de un solo uso", () => intentoDeUnSoloUso(fabrica));
@@ -286,4 +358,7 @@ export function contratoDeLaWeb(fabrica: FabricaAlmacenDeConexion): void {
   describe("canje", () => canje(fabrica));
   describe("confirmación", () => confirmacion(fabrica));
   describe("pedido de retiro", () => pedidoDeRetiro(fabrica));
+  describe("la sesión al guardar el canje", () => sesionAlGuardar(fabrica));
+  describe("rechazar lo que está a medias", () => rechazo(fabrica));
+  describe("la más reciente", () => laMasReciente(fabrica));
 }

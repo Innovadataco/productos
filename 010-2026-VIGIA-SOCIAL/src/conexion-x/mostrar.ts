@@ -34,7 +34,13 @@ export function conexionPara(fila: FilaVisible | null, usuarioId: string, ahora:
   switch (estado) {
     case "canjeando":
     case "identificando":
-      return { situacion: "comprobando", id, revisarEnX };
+      // En «canjeando» la web no tiene cómo retirar: todavía no hay permiso guardado.
+      return {
+        situacion: "comprobando",
+        id,
+        puedeRechazar: estado === "identificando" && fila.iniciadaPor === usuarioId,
+        revisarEnX,
+      };
     case "por_confirmar":
       return {
         situacion: "por_confirmar",

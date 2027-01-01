@@ -18,15 +18,19 @@ export type Problema = { ruta: string; linea: number; motivo: string };
 export const AUTORIZADOS_DE_CON_CLIENTE: readonly string[] = ["src/db/con-sesion.ts"];
 /** Las únicas carpetas que importan `conClienteDeAgente`: el agente no es un usuario y no tiene sesión. */
 export const CARPETAS_DE_CON_CLIENTE_DE_AGENTE: readonly string[] = ["src/agente/"];
-/** Los únicos que importan la puerta que no renueva la sesión: el GET de «Ahora». */
-export const AUTORIZADOS_DE_SIN_RENOVAR: readonly string[] = ["src/app/api/ahora/route.ts"];
+/** Las rutas de lo que la pantalla pide sola, con el nombre que usan los avisos. */
+const RUTAS_SIN_RENOVAR: Readonly<Record<string, string>> = {
+  "src/app/api/ahora/route.ts": "la ruta de «Ahora»",
+  "src/app/api/x/estado/route.ts": "la ruta del estado de X",
+};
+/** Los únicos que importan la puerta que no renueva la sesión: esas dos. */
+export const AUTORIZADOS_DE_SIN_RENOVAR: readonly string[] = Object.keys(RUTAS_SIN_RENOVAR);
 /** Los únicos que importan `mirarSesion`: quien abre los datos. */
 export const AUTORIZADOS_DE_MIRAR_SESION: readonly string[] = ["src/db/con-sesion.ts"];
 /** Los únicos que nombran la función que mira sin renovar. */
 export const AUTORIZADOS_DE_NOMBRAR_SESION_MIRAR: readonly string[] = ["src/db/sesion.ts"];
-/** La ruta de «Ahora» y lo que puede exportar: su GET y la configuración de ruta de Next. */
-const RUTA_DE_AHORA = "src/app/api/ahora/route.ts";
-const EXPORTA_LA_RUTA_DE_AHORA: readonly string[] = [
+/** Lo que esas rutas pueden exportar: su GET y la configuración de ruta de Next. */
+const EXPORTA_UNA_RUTA_SIN_RENOVAR: readonly string[] = [
   "GET",
   "dynamic",
   "dynamicParams",
@@ -36,11 +40,16 @@ const EXPORTA_LA_RUTA_DE_AHORA: readonly string[] = [
   "preferredRegion",
   "maxDuration",
 ];
-/** Lo que renueva la sesión, por módulo; nulo, el módulo entero. La ruta de «Ahora» se pide sola y no puede usarlo. */
+/** Sin ser rutas, tampoco renuevan: la ruta del estado pasa por ellos. */
+const COMUNES_SIN_RENOVAR: Readonly<Record<string, string>> = {
+  "src/conexion-x/servidor-comun.ts": "lo común de las rutas de X",
+};
+/** Lo que renueva la sesión, por módulo; nulo, el módulo entero. Las rutas que se piden solas no pueden usarlo. */
 const RENUEVAN_LA_SESION: Readonly<Record<string, readonly string[] | null>> = {
-  "src/db/sesion": ["validarSesion"],
+  "src/db/sesion": ["validarSesion", "sigueEnLaSesion"],
   "src/db/con-sesion": ["conSesion"],
   "src/acceso/sesion": null,
+  "src/conexion-x/servidor": null,
 };
 /** Los únicos que escriben `set_config`, `app.cliente_id` o `SET app.…`: la envoltura. */
 export const AUTORIZADOS_A_FIJAR_VARIABLES: readonly string[] = ["src/db/con-cliente.ts"];
@@ -97,6 +106,7 @@ const NO_SE_VUELVE_A_SACAR: readonly string[] = [
   "conSesionSinRenovar",
   "mirarSesion",
   "baseDe",
+  "consultaDe",
 ];
 
 /** Textos que en la base abren una sesión o llevan a abrirla, y los únicos archivos que pueden escribirlos. */
@@ -131,6 +141,21 @@ const TEXTOS_RESERVADOS = [
 /** Una forma de traer un módulo. `nombres` nulo: se trae entero. `modulo` nulo: no es una cadena fija. */
 type Acceso = { nodo: ts.Node; modulo: string | null; nombres: readonly string[] | null; reexporta: boolean };
 
+/** Quién trae un módulo, de cualquier forma: estática, dinámica, con alias, relativa o reexportando. */
+export function importadoresDe(archivos: readonly Archivo[], modulo: string) {
+  return archivos.flatMap(({ ruta, contenido }) => {
+    const arbol = ts.createSourceFile(ruta, contenido, ts.ScriptTarget.Latest, true);
+    return todosLosNodos(arbol)
+      .flatMap(accesosDe)
+      .filter((a) => a.modulo !== null && destino(ruta, a.modulo) === modulo)
+      .map((a) => ({
+        ruta,
+        linea: arbol.getLineAndCharacterOfPosition(a.nodo.getStart(arbol)).line + 1,
+        reexporta: a.reexporta,
+      }));
+  });
+}
+
 export function problemasDeCaminoUnico(archivos: readonly Archivo[]): Problema[] {
   return archivos.filter((a) => a.ruta.startsWith(RAIZ_ANALIZADA)).flatMap(problemasDeArchivo);
 }
@@ -144,7 +169,7 @@ function problemasDeArchivo({ ruta, contenido }: Archivo): Problema[] {
     ...reexportacionesLocales(nodos),
     ...variablesFijadas(ruta, nodos),
     ...textosReservados(ruta, nodos),
-    ...exportacionesDeAhora(ruta, arbol),
+    ...exportacionesSinRenovar(ruta, arbol),
   ];
   return hallazgos.map(({ nodo, motivo }) => ({
     ruta,
@@ -236,9 +261,12 @@ function motivosDeAcceso(ruta: string, { modulo, nombres, reexporta }: Acceso): 
   }
   if (apunta === PRISMA) return motivosDePrisma(ruta, nombres, reexporta);
   // Quien la reexportara desde otra ruta publicaría la sesión sin renovar con otro método o en otra dirección.
-  if (apunta === RUTA_DE_AHORA.replace(EXTENSION, "")) return ["importa la ruta de «Ahora»"];
-  if (ruta === RUTA_DE_AHORA && apunta !== null && renuevaLaSesion(apunta, nombres)) {
-    return ["la ruta de «Ahora» no puede importar lo que renueva la sesión"];
+  const importada = AUTORIZADOS_DE_SIN_RENOVAR.find((r) => r.replace(EXTENSION, "") === apunta);
+  if (importada) return [`importa ${RUTAS_SIN_RENOVAR[importada]}`];
+  const propia = RUTAS_SIN_RENOVAR[ruta];
+  const sinRenovar = propia ?? COMUNES_SIN_RENOVAR[ruta];
+  if (sinRenovar && apunta !== null && renuevaLaSesion(apunta, nombres)) {
+    return [`${sinRenovar} no puede importar lo que renueva la sesión`];
   }
   if (apunta === CON_SESION || apunta === SESION) return motivosDeReservados(ruta, apunta, nombres, reexporta);
   if (apunta !== ENVOLTURA) return [];
@@ -291,11 +319,12 @@ function exportadosPor(sentencia: ts.Statement): string[] {
 }
 
 /** Con otro método, la sesión sin renovar serviría para algo que dispara la persona. */
-function exportacionesDeAhora(ruta: string, arbol: ts.SourceFile): { nodo: ts.Node; motivo: string }[] {
-  if (ruta !== RUTA_DE_AHORA) return [];
+function exportacionesSinRenovar(ruta: string, arbol: ts.SourceFile): { nodo: ts.Node; motivo: string }[] {
+  const propia = RUTAS_SIN_RENOVAR[ruta];
+  if (!propia) return [];
   return arbol.statements
-    .filter((s) => exportadosPor(s).some((nombre) => !EXPORTA_LA_RUTA_DE_AHORA.includes(nombre)))
-    .map((nodo) => ({ nodo, motivo: "la ruta de «Ahora» solo puede exportar GET y la configuración de Next" }));
+    .filter((s) => exportadosPor(s).some((nombre) => !EXPORTA_UNA_RUTA_SIN_RENOVAR.includes(nombre)))
+    .map((nodo) => ({ nodo, motivo: `${propia} solo puede exportar GET y la configuración de Next` }));
 }
 
 /** `apunta` puede ser la carpeta misma (`@/agente`). */

@@ -3,7 +3,7 @@
  * texto con su contexto. Lo descifrado vive solo en memoria y fuera de la transacción.
  */
 import { anotarSinCaer } from "@/agente/ciclo";
-import { leerLlave } from "@/agente/lector-de-cliente";
+import { leerLlave } from "@/cifrado/llave-vigente";
 import type { Apertura, MencionTomada, PrepararCliente } from "@/analisis/cola";
 import { abrirPersona, leerPersona, type CuentaConectada, type PersonaGuardada } from "@/analisis/persona";
 import { abrirLlaveCliente } from "@/cifrado/llave-cliente";

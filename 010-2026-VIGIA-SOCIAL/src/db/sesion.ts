@@ -72,6 +72,19 @@ export async function mirarSesion(token: string, db?: Base): Promise<EstadoDeSes
   );
 }
 
+/**
+ * Para dentro de una transacción que escribe: la misma sesión viva, del mismo usuario y cliente. La función de la base
+ * exige READ COMMITTED, que es el de la envoltura.
+ */
+export async function sigueEnLaSesion(
+  tx: Base,
+  token: string,
+  quien: { readonly usuarioId: string; readonly clienteId: string },
+): Promise<boolean> {
+  const sesion = await validarSesion(token, tx);
+  return sesion.estado === "viva" && sesion.usuarioId === quien.usuarioId && sesion.clienteId === quien.clienteId;
+}
+
 function hechoDe(respuesta: unknown): boolean {
   const { hecho } = unaFila(respuesta);
   if (typeof hecho !== "boolean") throw new RespuestaDeSesionInesperada();
