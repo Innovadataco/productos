@@ -508,7 +508,7 @@ La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente
 ## Avisos: decidir y encolar
 Migración 0055. Decide cuándo hay que avisar y lo deja en cola. **Todavía no envía nada.**
 
-- **Qué se avisa:** una **alerta**, una sola vez por pico, y un **corte** de la conexión con X. El corte también se encola al desconectar a propósito (la web, `x:cambiar-cuenta`, `x:borrar-lo-leido`); no se encola el de la baja. No dice por qué se cortó: ni motivo, ni cuenta, ni quién.
+- **Qué se avisa:** una **alerta**, una sola vez por pico, y un **corte** de la conexión con X. El corte también se encola al desconectar a propósito (la web o `x:cambiar-cuenta`); no se encola el de la baja. No dice por qué se cortó: ni motivo, ni cuenta, ni quién.
 - **La cola** (`aviso_cola`) solo tiene tipo, hora y pico. **El pico** (`aviso_pico`), uno abierto por cliente.
 - **El ciclo «avisar»** (`src/agente/avisar.ts`) usa el mismo `cargar()` y `nivelDe()` que «Ahora» y llama a `vs010_aviso_pico_anotar`. No pide X, modelo ni clave maestra. Un cliente que falla se anota una vez por hora y se reintenta al minuto.
 - **Regla del pico** (en la base, con su hora), en este orden: se cierra tras `max(ventana, aviso_cierre_pico_min)` sin alerta, sea cual sea el nivel, o si su última alerta quedó más de 5 minutos en el futuro; «alerta» sin pico abre uno y encola; con pico, solo actualiza la hora; «calma» lo cierra tras `max(ventana, aviso_calma_min)` sin alerta; si no se puede decir, no abre ni cierra por calma.
