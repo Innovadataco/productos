@@ -63,12 +63,24 @@ export async function esTransaccionDe(tx: Transaccion, clienteId: string): Promi
   return fijado?.es === true;
 }
 
-/** A quién atiende el agente: solo ids, y es su única consulta sin un cliente fijado. Con otro rol, la base la niega. */
+/** A quién atiende el agente: solo ids. Con otro rol, la base la niega. */
 export async function clientesActivos(db?: Pick<PrismaClient, "$queryRaw">): Promise<readonly string[]> {
   const base = db ?? (await baseDe("vs010_agente"));
   const filas = await base.$queryRaw<Array<{ id: string }>>`
     SELECT c::text AS id FROM public.vs010_clientes_activos() c ORDER BY c`;
   return filas.map((f) => f.id);
+}
+
+/**
+ * Las comprobaciones de la clave maestra: de ningún cliente y sin nada de ellos. Junto con `clientesActivos`, lo único
+ * que el agente consulta sin un cliente fijado.
+ */
+export async function comprobacionesDeClave(
+  db?: Pick<PrismaClient, "$queryRaw">,
+): Promise<ReadonlyArray<{ version: string; sobre: unknown }>> {
+  const base = db ?? (await baseDe("vs010_agente"));
+  return base.$queryRaw<Array<{ version: string; sobre: unknown }>>`
+    SELECT version, sobre FROM clave_maestra_comprobacion ORDER BY version`;
 }
 
 /** `db` es para las pruebas. Sin él, el cliente del rol, comprobado. */

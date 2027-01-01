@@ -5,8 +5,8 @@
  */
 import { randomBytes } from "node:crypto";
 import { exigirUuid } from "@/validacion/uuid";
-import { ErrorCifrado, ErrorClaveMaestraAusente } from "./errores";
-import { LARGO_CLAVE, type Llavero } from "./llavero";
+import { ErrorCifrado } from "./errores";
+import { claveDe, LARGO_CLAVE, type Llavero } from "./llavero";
 import { cifrar, descifrar, esSobre, type Sobre } from "./sobre";
 
 function aad(uso: "llave_cliente" | "dato", clienteId: string, version: number): string {
@@ -27,19 +27,13 @@ function aadDeDato({ clienteId, version, tabla, campo, filaId }: LugarDelDato): 
   return `${aad("dato", clienteId, version)}|${tabla}|${campo}|${filaId.toLowerCase()}`;
 }
 
-function maestra(llavero: Llavero, version: string): Buffer {
-  const clave = llavero.claves.get(version);
-  if (!clave) throw new ErrorClaveMaestraAusente(`La clave maestra ${version} no está cargada.`);
-  return clave;
-}
-
 export function generarLlaveCliente(
   clienteId: string,
   version: number,
   llavero: Llavero,
 ): { sobre: Sobre; kidMaestra: string } {
   const contexto = aad("llave_cliente", clienteId, version);
-  const sobre = cifrar(randomBytes(LARGO_CLAVE), contexto, maestra(llavero, llavero.activa), llavero.activa);
+  const sobre = cifrar(randomBytes(LARGO_CLAVE), contexto, claveDe(llavero, llavero.activa), llavero.activa);
   return { sobre, kidMaestra: llavero.activa };
 }
 
@@ -47,7 +41,7 @@ export function generarLlaveCliente(
 export function abrirLlaveCliente(clienteId: string, version: number, sobre: unknown, llavero: Llavero): Buffer {
   if (sobre === null) throw new ErrorCifrado("La llave del cliente fue destruida.");
   if (!esSobre(sobre)) throw new ErrorCifrado("El valor no es un sobre cifrado válido.");
-  return descifrar(sobre, aad("llave_cliente", clienteId, version), maestra(llavero, sobre.kid));
+  return descifrar(sobre, aad("llave_cliente", clienteId, version), claveDe(llavero, sobre.kid));
 }
 
 /** Dónde vive un dato cifrado: todo va en el AAD. */

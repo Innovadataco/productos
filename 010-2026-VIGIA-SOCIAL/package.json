@@ -24,6 +24,7 @@
     "db:preparar": "VIGIA_ENTORNO=desarrollo node scripts/preparar-base.mjs",
     "cliente:alta": "tsx src/comandos/principal.ts alta",
     "cliente:baja": "tsx src/comandos/principal.ts baja",
+    "clave:comprobar": "tsx src/comandos/principal.ts clave-comprobar",
     "x:duena": "tsx src/comandos/principal.ts duena",
     "x:cambiar-cuenta": "tsx src/comandos/principal.ts cambiar-cuenta",
     "x:borrar-lo-leido": "tsx src/comandos/principal.ts borrar-lo-leido",

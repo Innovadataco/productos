@@ -8,11 +8,14 @@ import type { Proveedor } from "@/ia/contrato";
 import { crearRegistro } from "@/registro/log";
 import { crearXCronologia } from "../unit/lectura/apoyo/x-cronologia";
 import { dependencias } from "../unit/x/apoyo/x-simulado";
-import { cargarPersona, cargarTemas, CUENTA, ENTORNO_DE_LLAVES, permisoDeMentira, sembrarLlave, TOKEN } from "./apoyo/agente";
+import { cargarPersona, cargarTemas, CUENTA, ENTORNO_DE_LLAVES, LLAVERO, permisoDeMentira, sembrarLlave, TOKEN } from "./apoyo/agente";
 import { sembrarPublicacion } from "./apoyo/analisis";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, comoAgente, registrarPrevio, sembrarClientes } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
+import { exigirCiParaEncenderElAgente } from "./apoyo/solo-en-ci";
+
+exigirCiParaEncenderElAgente();
 
 const BUENA = '{"postura":"en_contra","tema":"el puente","gravedad":"media","ordenesEscondidas":false}';
 const ENTORNO = {
@@ -61,6 +64,7 @@ function montar() {
     reloj: RELOJ,
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(l) }),
     entorno: ENTORNO,
+    llavero: () => LLAVERO,
     conexion: {
       permisoDe: permisoDeMentira,
       cuentaConectada: async () => CUENTA,

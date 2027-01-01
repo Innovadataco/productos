@@ -105,7 +105,7 @@ function montar(alPedir: () => Promise<void> | void = () => {}) {
   });
   const tarea = crearTareaClasificar({
     cola,
-    preparar: crearPreparador({ enCliente, cuentaConectada, llavero: LLAVERO, proveedor, registro, entorno: {} }),
+    preparar: crearPreparador({ enCliente, cuentaConectada, llavero: () => LLAVERO, proveedor, registro, entorno: {} }),
     sonda: async () => null,
     reloj,
     registro,

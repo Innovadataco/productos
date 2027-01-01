@@ -2,12 +2,12 @@
  * Lo que hace falta para clasificar las menciones de un cliente: su llave, su lista de temas, a quién se vigila y el
  * texto con su contexto. Lo descifrado vive solo en memoria y fuera de la transacción.
  */
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import { anotarSinCaer } from "@/agente/ciclo";
 import { leerLlave } from "@/cifrado/llave-vigente";
 import type { Apertura, MencionTomada, PrepararCliente } from "@/analisis/cola";
 import { abrirPersona, leerPersona, type CuentaConectada, type PersonaGuardada } from "@/analisis/persona";
 import { abrirLlaveCliente } from "@/cifrado/llave-cliente";
-import type { Llavero } from "@/cifrado/llavero";
 import { nombraA } from "@/clasificador/nombres";
 import { crearTemas } from "@/clasificador/temas";
 import type { Transaccion } from "@/db/con-cliente";
@@ -25,7 +25,8 @@ export type LeerCuenta = (tx: Transaccion) => Promise<CuentaConectada | null>;
 export interface DepsPreparador {
   enCliente(cliente: string): EnTransaccion;
   readonly cuentaConectada: LeerCuenta;
-  readonly llavero: Llavero;
+  /** Solo las versiones comprobadas; se pide en cada cliente. */
+  llavero(): LlaveroVigente;
   /** El local, que no cuesta: el contador es en memoria y solo admite costo cero. */
   readonly proveedor: Proveedor;
   readonly registro: Registro;
@@ -103,14 +104,15 @@ export function crearPreparador(d: DepsPreparador): PrepararCliente {
     });
     if (!guardado) return null;
     const { version, sobre } = guardado.llave;
-    const llave = abrirLlaveCliente(clienteId, version, sobre, d.llavero);
+    const llavero = d.llavero();
+    const llave = abrirLlaveCliente(clienteId, version, sobre, llavero);
     const persona = abrirPersona(guardado.persona, { clienteId, version, llave }, guardado.cuenta);
     if (!persona) return null;
     // El tema va en las instrucciones al modelo y se guarda en claro con cada resultado: no puede llevar un nombre.
     if (guardado.temas.some((tema) => nombraA(tema, persona))) {
       throw new ErrorMostrable("Un tema nombra a la persona vigilada: no se clasifica hasta corregir la lista.");
     }
-    const cifrador = abrirCifradorDeCliente({ clienteId, version, sobre, llavero: d.llavero });
+    const cifrador = abrirCifradorDeCliente({ clienteId, version, sobre, llavero });
     const alPerderContexto = () =>
       anotarSinCaer("no se descifra el contexto", () =>
         d.registro.warn("no se descifra la publicación propia a la que responde", { ciclo: "clasificar", cliente: clienteId }),

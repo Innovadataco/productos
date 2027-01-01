@@ -1,14 +1,16 @@
 /**
- * El montaje del agente: la conexión con X, los cinco ciclos y el apagado. Todo lo que sale fuera del equipo o mira el
- * reloj se puede inyectar; por omisión, lo de verdad. No comprueba la base ni la desconecta: eso es de quien arranca el
- * proceso.
+ * El montaje del agente: la conexión con X, el vigilante de la clave maestra, los cinco ciclos y el apagado. Todo lo
+ * que sale fuera del equipo o mira el reloj se puede inyectar; por omisión, lo de verdad. No comprueba la base ni la
+ * desconecta: eso es de quien arranca el proceso.
  */
 import { crearAgente, type ProcesoConSenales } from "@/agente/agente";
+import { crearCiclo } from "@/agente/ciclo";
 import { crearCiclos, type DepsCiclos } from "@/agente/ciclos";
 import { crearConexion } from "@/agente/conexion";
 import { relojReal, type Reloj } from "@/agente/reloj";
+import { crearVigilanteDeClave, type DepsVigilante } from "@/agente/vigilante-de-clave";
 import { obtenerLlavero, type Llavero } from "@/cifrado/llavero";
-import { clientesActivos, conClienteDeAgente } from "@/db/con-cliente";
+import { clientesActivos, comprobacionesDeClave, conClienteDeAgente } from "@/db/con-cliente";
 import type { Registro } from "@/registro/log";
 import { crearDependenciasX } from "@/conexion-x/dependencias-x";
 import type { DependenciasX } from "@/x/transporte";
@@ -22,11 +24,14 @@ export interface OpcionesDeArranque {
   readonly proveedorDe?: DepsCiclos["proveedorDe"];
   readonly clientes?: DepsCiclos["clientes"];
   readonly enCliente?: DepsCiclos["enCliente"];
+  readonly comprobaciones?: DepsVigilante["leer"];
 }
+
+const CADA_MINUTO_MS = 60_000;
 
 /**
  * Sin clave maestra solo se apagan leer, clasificar y las conexiones, que la vuelven a pedir y dicen qué falta: aquí no
- * puede tumbar el agente. Con el llavero vacío nunca se llega a abrir nada.
+ * puede tumbar el agente. Con el llavero vacío nunca se llega a abrir nada, y el vigilante lo anuncia.
  */
 function llaveroSiHay(entorno: OpcionesDeArranque["entorno"]): Llavero {
   try {
@@ -40,17 +45,19 @@ function llaveroSiHay(entorno: OpcionesDeArranque["entorno"]): Llavero {
 export function correrAgente(o: OpcionesDeArranque): Promise<number> {
   const { registro, proceso, entorno, proveedorDe } = o;
   const enCliente: DepsCiclos["enCliente"] = o.enCliente ?? ((cliente) => (fn) => conClienteDeAgente(cliente, fn));
-  const conexion = crearConexion({
-    enCliente, registro, entorno, llavero: llaveroSiHay(entorno), x: o.x ?? crearDependenciasX(),
+  const reloj = o.reloj ?? relojReal;
+  const vigilante = crearVigilanteDeClave({
+    llavero: llaveroSiHay(entorno), leer: o.comprobaciones ?? (() => comprobacionesDeClave()), reloj, registro,
   });
-  const ciclos = crearCiclos({
-    clientes: o.clientes ?? (() => clientesActivos()),
-    enCliente,
-    reloj: o.reloj ?? relojReal,
-    registro,
-    entorno,
-    conexion,
-    proveedorDe,
-  });
-  return crearAgente({ registro, proceso, ciclos, alApagar: conexion.reposo }).iniciar();
+  const { llavero, mirar } = vigilante;
+  const conexion = crearConexion({ enCliente, registro, entorno, llavero, x: o.x ?? crearDependenciasX() });
+  const ciclos = [
+    crearCiclo({ nombre: "clave", cadaMs: CADA_MINUTO_MS, tarea: mirar, reloj, registro }),
+    ...crearCiclos({
+      clientes: o.clientes ?? (() => clientesActivos()),
+      enCliente, reloj, registro, entorno, conexion, proveedorDe, llavero,
+    }),
+  ];
+  // La primera mirada va antes: ningún ciclo arranca sin saber qué clave puede usar.
+  return crearAgente({ registro, proceso, ciclos, antes: mirar, alApagar: conexion.reposo }).iniciar();
 }

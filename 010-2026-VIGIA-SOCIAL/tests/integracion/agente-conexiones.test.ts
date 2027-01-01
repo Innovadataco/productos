@@ -6,14 +6,17 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { crearConexion } from "@/agente/conexion";
+import { relojReal } from "@/agente/reloj";
+import { crearVigilanteDeClave } from "@/agente/vigilante-de-clave";
 import { generarLlaveCliente } from "@/cifrado/llave-cliente";
 import type { Llavero } from "@/cifrado/llavero";
 import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
-import { conClienteDeAgente } from "@/db/con-cliente";
+import { comprobacionesDeClave, conClienteDeAgente } from "@/db/con-cliente";
 import { crearRegistro } from "@/registro/log";
 import { Secreto } from "@/x/secreto";
 import { dependencias, xQueRetira } from "../unit/x/apoyo/x-simulado";
 import { LLAVERO, sembrarLlave } from "./apoyo/agente";
+import { conexionAMediasVencida, ejecutarSinDisparadores, sembrarComprobacion } from "./apoyo/clave";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -72,7 +75,7 @@ function montar(llavero: Llavero = LLAVERO) {
     enCliente: (cliente) => (fn) => conClienteDeAgente(cliente, fn, agente),
     registro: crearRegistro({ nivel: "info", escribir: () => {} }),
     entorno: ENTORNO,
-    llavero,
+    llavero: () => ({ ...llavero, tandas: new Map() }),
     x: dependencias(fetch, { ahora: () => new Date(Date.now() + adelanto) }).d,
   });
   const atender = () => conexion.atender(A.id, new AbortController().signal);
@@ -114,4 +117,35 @@ describe("la ronda de un cliente", () => {
     expect(await fila()).toEqual(antes);
     expect(m.llamadas).toEqual([]);
   });
+});
+
+test("lo vencido de las conexiones espera a que la clave esté comprobada; la ronda siguiente lo limpia", async () => {
+  await sembrarLlave(arranque, B.id);
+  await ejecutarSinDisparadores(arranque, conexionAMediasVencida(B));
+  const deB = async () => {
+    const [f] = await arranque.$queryRawUnsafe<Array<Record<string, unknown>>>(
+      `SELECT estado, motivo, revisar_en_x AS revisar,
+        (SELECT count(*)::int FROM x_intento WHERE cliente_id = '${B.id}') AS intentos
+      FROM x_autorizacion WHERE cliente_id = '${B.id}'`,
+    );
+    return f!;
+  };
+  const registro = crearRegistro({ nivel: "info", escribir: () => {} });
+  const vigilante = crearVigilanteDeClave({
+    llavero: LLAVERO, leer: () => comprobacionesDeClave(agente), reloj: relojReal, registro,
+  });
+  const conexion = crearConexion({
+    enCliente: (cliente) => (fn) => conClienteDeAgente(cliente, fn, agente),
+    registro, entorno: ENTORNO, llavero: vigilante.llavero, x: dependencias(xQueRetira()).d,
+  });
+  const ronda = () => conexion.atender(B.id, new AbortController().signal);
+
+  await vigilante.mirar();
+  await ronda();
+  expect(await deB()).toEqual({ estado: "canjeando", motivo: null, revisar: false, intentos: 1 });
+
+  await sembrarComprobacion(arranque, LLAVERO);
+  await vigilante.mirar();
+  await ronda();
+  expect(await deB()).toEqual({ estado: "cerrada", motivo: "canje_incierto", revisar: true, intentos: 0 });
 });

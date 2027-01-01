@@ -71,6 +71,11 @@ GRANT UPDATE (sobre, destruida_en) ON TABLE llave_cliente TO vs010_migrador;
 -- UPDATE en alguna columna: esta basta.
 GRANT UPDATE (estado) ON TABLE usuario TO vs010_migrador;
 
+-- Comprobación de la clave maestra: el agente solo la lee; la web y el ingreso, nada. Al migrador, que la crea, se le
+-- quita además cambiarla o borrarla (y los disparadores lo frenan aunque se lo vuelva a conceder).
+GRANT SELECT ON TABLE clave_maestra_comprobacion TO vs010_agente;
+REVOKE UPDATE, DELETE, TRUNCATE ON TABLE clave_maestra_comprobacion FROM vs010_migrador;
+
 -- Gasto de X: nadie borra. El agente no escribe `previo_micro` (lo pone la base) ni cambia lo inmutable; la web solo
 -- lee, y de las reservas solo lo que dice si el freno está puesto y cuánto lleva lo propio.
 GRANT SELECT ON TABLE gasto_ciclo, x_estado TO vs010_app, vs010_agente;

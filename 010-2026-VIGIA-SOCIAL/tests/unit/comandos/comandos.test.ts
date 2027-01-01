@@ -24,6 +24,8 @@ function transaccionFalsa({ rol = MIGRADOR, correoExiste = false, vivas = 1, cli
       const sql = texto(partes);
       if (sql.includes("pg_roles")) return [rol];
       if (sql.includes("FROM usuario")) return correoExiste ? [{ uno: 1 }] : [];
+      // La comprobación de la clave tiene sus pruebas en clave.test.ts: aquí, base sin llaves ni comprobación.
+      if (sql.includes("clave_maestra_comprobacion") || sql.includes("sobre IS NOT NULL")) return [];
       return [{ vivas }];
     }),
     $executeRaw: vi.fn(async (partes: TemplateStringsArray) => {
@@ -34,7 +36,7 @@ function transaccionFalsa({ rol = MIGRADOR, correoExiste = false, vivas = 1, cli
     }),
   };
   const tablas = () =>
-    sentencias.filter((s) => !s.startsWith("LOCK TABLE")).map((s) => /^(?:INSERT INTO|UPDATE) (\w+)/.exec(s)![1]);
+    sentencias.filter((s) => /^(?:INSERT|UPDATE)/.test(s) && !s.includes("clave_maestra_comprobacion")).map((s) => /^(?:INSERT INTO|UPDATE) (\w+)/.exec(s)![1]);
   return { tx: tx as never, sentencias, tablas };
 }
 
@@ -81,7 +83,7 @@ describe("alta", () => {
     return { tx, pasos };
   }
 
-  test("con administrador, pone el plazo antes del candado; sin él, no cambia el plazo", async () => {
+  test("con administrador, pone el plazo antes del candado; sin él, también hay plazo", async () => {
     const con = conPasos();
     await altaEnTransaccion(con.tx, { ...DATOS, administrador: true }, llavero);
     expect(con.pasos.slice(1, 3)).toEqual([
@@ -90,7 +92,7 @@ describe("alta", () => {
     ]);
     const sin = conPasos();
     await altaEnTransaccion(sin.tx, DATOS, llavero);
-    expect(sin.pasos.filter((sql) => sql.startsWith("SET LOCAL"))).toEqual([]);
+    expect(sin.pasos[1]).toBe("SET LOCAL lock_timeout = '2s'");
   });
 
   test.each(["LOCK TABLE", "FROM usuario", "INSERT INTO usuario (", "INSERT INTO administrador_idc"])(
@@ -159,7 +161,8 @@ describe("alta", () => {
   test("con un correo que ya existe responde en genérico y no escribe", async () => {
     const { tx, sentencias } = transaccionFalsa({ correoExiste: true });
     await expect(altaEnTransaccion(tx, DATOS, llavero)).rejects.toThrow(/^No se pudo dar el alta\.$/);
-    expect(sentencias).toEqual([]);
+    // Solo el candado y la comprobación de la clave, que la transacción deshace con el fallo.
+    expect(sentencias.filter((s) => !s.includes("clave_maestra"))).toEqual([]);
   });
 
   test.each(OTROS_ROLES)("se niega conectado como %s", async (_caso, rol) => {

@@ -1,8 +1,7 @@
 /** El número anterior, para un último mensaje. No es destino: no sirve para alertas. */
-import { abrirLlaves } from "@/avisos/llaves";
-import type { Llavero } from "@/cifrado/llavero";
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import type { Transaccion } from "@/db/con-cliente";
-import { abrirDe, registrarAviso, type Registrar, type SobreDeUsuario } from "./abrir";
+import { abrirDe, abrirLlavesDeAvisos, registrarAviso, type Registrar, type SobreDeUsuario } from "./abrir";
 
 export interface Despedida {
   readonly id: string;
@@ -13,14 +12,14 @@ export interface Despedida {
 export async function despedidasDe(
   tx: Transaccion,
   clienteId: string,
-  llavero: Llavero,
+  llavero: LlaveroVigente,
   { registrar = registrarAviso }: { readonly registrar?: Registrar } = {},
 ): Promise<readonly Despedida[]> {
   const filas = await tx.$queryRaw<Array<SobreDeUsuario & { id: string }>>`
     SELECT id::text AS id, usuario::text AS usuario, sobre, llave_version AS version
     FROM public.vs010_aviso_despedidas()`;
   if (filas.length === 0) return [];
-  const llaves = await abrirLlaves(tx, clienteId, llavero);
+  const llaves = await abrirLlavesDeAvisos(tx, clienteId, llavero);
   return filas.flatMap((fila) => {
     const numero = abrirDe(fila, clienteId, llaves, registrar);
     return numero === null ? [] : [{ id: fila.id, usuarioId: fila.usuario, numero }];

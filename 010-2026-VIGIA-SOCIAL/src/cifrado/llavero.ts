@@ -5,7 +5,7 @@
  * Se lee al usarse, nunca al importar. No hay clave por omisión en ningún entorno.
  */
 import { decodificarBase64Estricta } from "./base64";
-import { ErrorCifrado } from "./errores";
+import { ErrorCifrado, ErrorClaveMaestraAusente } from "./errores";
 
 export const LARGO_CLAVE = 32;
 const VARIABLE_ACTIVA = "VIGIA_CLAVE_MAESTRA_ACTIVA";
@@ -17,6 +17,13 @@ const VERSION = /^v[1-9][0-9]{0,5}$/;
 export interface Llavero {
   readonly activa: string;
   readonly claves: ReadonlyMap<string, Buffer>;
+}
+
+/** La clave de esa versión; sin ella es un fallo de configuración, no del sobre. */
+export function claveDe(llavero: Llavero, version: string): Buffer {
+  const clave = llavero.claves.get(version);
+  if (!clave) throw new ErrorClaveMaestraAusente(`La clave maestra ${version} no está cargada.`);
+  return clave;
 }
 
 export const esVersion = (texto: string): boolean => VERSION.test(texto);

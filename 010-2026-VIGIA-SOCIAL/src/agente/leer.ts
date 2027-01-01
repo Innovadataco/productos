@@ -2,9 +2,11 @@
  * El ciclo de leer: a cada cliente cuando le toca, cuatro a la vez y con un plazo. Mira seguido y casi siempre no le
  * toca a nadie. El vistazo no espera a las lecturas: una colgada no frena a los demás.
  */
+import { crearLimiteDeAvisos, SIN_CLAVE_COMPROBADA } from "@/agente/avisos";
 import { anotarSinCaer } from "@/agente/ciclo";
 import { rotados } from "@/agente/por-cliente";
 import type { Reloj } from "@/agente/reloj";
+import { ErrorClaveMaestraAusente } from "@/cifrado/errores";
 import { motivoMostrable } from "@/errores";
 import type { ResultadoCliente } from "@/lectura/leer-cliente";
 import { datosDeError } from "@/lectura/registro-de-error";
@@ -50,6 +52,8 @@ const SIN_LEER: ReadonlySet<ResultadoCliente["resultado"]> = new Set(["ocupado",
 interface Agenda {
   readonly intentos: Map<string, number>;
   readonly treguas: Map<string, number>;
+  /** Lo que se reintenta cada minuto y solo se arregla a mano se dice de hora en hora. */
+  readonly tocaAvisar: (cliente: string) => boolean;
 }
 
 /** Un instante futuro (el reloj cambió) cuenta como cumplido: si no, no se leería hasta alcanzarlo. */
@@ -80,9 +84,12 @@ function anotarLectura(d: DepsLeer, cliente: string, inicio: number, r: Resultad
   );
 }
 
-function anotarFallo(d: DepsLeer, cliente: string, error: unknown): void {
+function anotarFallo(d: DepsLeer, agenda: Agenda, cliente: string, error: unknown): void {
+  const sinClave = error instanceof ErrorClaveMaestraAusente;
+  if (sinClave && !agenda.tocaAvisar(cliente)) return;
+  const motivo = sinClave ? SIN_CLAVE_COMPROBADA : motivoMostrable(error);
   anotarSinCaer("falló la lectura", () =>
-    d.registro.error("falló la lectura", { ciclo: "leer", cliente, motivo: motivoMostrable(error), ...datosDeError(error) }),
+    d.registro.error("falló la lectura", { ciclo: "leer", cliente, motivo, ...datosDeError(error) }),
   );
 }
 
@@ -118,14 +125,16 @@ async function leerUno(d: DepsLeer, agenda: Agenda, cliente: string, senal: Abor
     const sinEmpezar = error instanceof FalloAntesDeLeer;
     if (sinEmpezar) reintentarPronto();
     // Cortada, que falle es lo esperado: apagarse no se anota y el plazo ya avisó.
-    if (!corte.aborted) anotarFallo(d, cliente, sinEmpezar ? error.causa : error);
+    if (!corte.aborted) anotarFallo(d, agenda, cliente, sinEmpezar ? error.causa : error);
   } finally {
     cerrar();
   }
 }
 
 export function crearTareaLeer(d: DepsLeer): TareaLeer {
-  const agenda: Agenda = { intentos: new Map(), treguas: new Map() };
+  const agenda: Agenda = {
+    intentos: new Map(), treguas: new Map(), tocaAvisar: crearLimiteDeAvisos(() => d.reloj.ahora()),
+  };
   const enCurso = new Map<string, Promise<void>>();
   let cupos = CUPOS;
   let vueltas = 0;

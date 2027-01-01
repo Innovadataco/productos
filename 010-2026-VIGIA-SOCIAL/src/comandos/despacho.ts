@@ -10,6 +10,7 @@ import { altaEnTransaccion } from "./alta";
 import type { Orden } from "./argumentos";
 import { cargarAvisoEnTransaccion } from "./aviso/cargar";
 import { darDeBajaCliente, type DepsBajaCliente } from "./baja-cliente";
+import { comprobarClaveEnTransaccion } from "./clave";
 import { crearAcceso } from "./cuenta/acceso";
 import { altaAdminEnTransaccion } from "./cuenta/alta-admin";
 import { AVISO_DE_BAJA, bajaDeCuentaEnTransaccion } from "./cuenta/baja";
@@ -42,7 +43,11 @@ type Dependencias = Readonly<{
 
 const RELOJ: Pick<DepsBajaCliente, "ahora" | "esperar"> = { ahora: () => new Date(), esperar: (ms) => pausa(ms) };
 
-async function correr(orden: Exclude<Orden, { comando: "acceso" }>, deps: Dependencias): Promise<Salida> {
+/** `fallo`: el resultado se escribe igual, pero el comando sale con error. */
+async function correr(
+  orden: Exclude<Orden, { comando: "acceso" }>,
+  deps: Dependencias,
+): Promise<Salida & { readonly fallo?: boolean }> {
   const { transaccion } = deps;
   switch (orden.comando) {
     case "alta": {
@@ -79,19 +84,27 @@ async function correr(orden: Exclude<Orden, { comando: "acceso" }>, deps: Depend
       );
       return { resultado, aviso: AVISO_DE_CARGA };
     }
+    case "clave-comprobar": {
+      const llavero = deps.llavero();
+      const resultado = await transaccion((tx) => comprobarClaveEnTransaccion(tx, orden.datos, llavero));
+      // Repetir el comando sobre lo ya comprobado no es un error.
+      return { resultado, fallo: !["creada", "ya_comprobada"].includes(resultado.resultado) };
+    }
     case "purgar":
       // Una transacción por tanda.
       return { resultado: await purgarCuentas(orden.datos, transaccion) };
   }
 }
 
-export async function despachar(orden: Orden, deps: Dependencias): Promise<void> {
+/** Se resuelve con el código de salida; los fallos previstos se lanzan. */
+export async function despachar(orden: Orden, deps: Dependencias): Promise<number> {
   const { env, transaccion, escribir, avisar } = deps;
   if (orden.comando === "acceso") {
     await crearAcceso(orden.datos, { env, transaccion, escribir });
-    return;
+    return 0;
   }
-  const { resultado, aviso } = await correr(orden, deps);
+  const { resultado, aviso, fallo } = await correr(orden, deps);
   escribir(`${JSON.stringify(resultado)}\n`);
   if (aviso !== undefined) avisar(`${aviso}\n`);
+  return fallo ? 1 : 0;
 }

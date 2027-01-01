@@ -390,9 +390,9 @@ test("si una emisión falla, las demás salen y la suya sale después", async ()
   let transacciones = 0;
   const registrado: unknown[] = [];
   const db = {
-    // La primera atiende; la segunda es la primera emisión.
+    // La primera atiende y la segunda abre las llaves; la tercera es la primera emisión.
     $transaction: ((fn: never, opciones: never) =>
-      (transacciones += 1) === 2 ? Promise.reject(new Error("caída")) : roles.agente.$transaction(fn, opciones)) as never,
+      (transacciones += 1) === 3 ? Promise.reject(new Error("caída")) : roles.agente.$transaction(fn, opciones)) as never,
   };
   expect(await emitir(roles, A.id, { db, registrar: (...args) => void registrado.push(args) }))
     .toMatchObject([{ usuarioId: OTRA }]);

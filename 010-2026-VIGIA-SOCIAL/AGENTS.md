@@ -29,6 +29,7 @@ Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carp
 | `npm run db:preparar` | Prepara la base de desarrollo (`vigia_dev`): roles, dueño, migraciones y privilegios. Va después de `db:up`; no borra datos y se puede repetir |
 | `npm run cliente:alta -- --nombre <n> --correo <c> --rol ejecutivo [--administrador-idc]` | Alta de un cliente (ver «Alta y baja») |
 | `npm run cliente:baja -- --cliente <id> [--aunque-x-no-responda]` | Baja de un cliente: **destruye su llave; no se deshace**. Con X conectada, corta la conexión y espera su retiro hasta 3 min (ver «Baja» en «Conexión con X») |
+| `npm run clave:comprobar [-- --version v<n>]` | Guarda la comprobación de la clave maestra donde ya hay llaves, o dice si la cargada es la buena (ver «Llaves por cliente») |
 | `npm run x:duena -- --cliente <id> --usuario <usuario de X>` | Marca la cuenta conectada como la dueña de la app (tarifa propia). El usuario tiene que coincidir |
 | `npm run x:cambiar-cuenta -- --cliente <id> [--confirmar <id>]` | Borra lo leído, retira la conexión, quita la cuenta fija y cierra el pico de alerta. Sin `--confirmar`, solo muestra qué borraría |
 | `npm run x:borrar-lo-leido -- --cliente <id> [--confirmar <id>]` | Borra lo leído y su análisis, sin tocar la conexión. Se niega con una cuenta conectada o a medias. Sin `--confirmar`, solo muestra qué borraría |
@@ -236,13 +237,25 @@ Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre 
 ### Llaves por cliente
 - Cada cliente tiene una llave de datos de 32 bytes, guardada **solo envuelta** con la clave maestra (AES-256-GCM, `src/cifrado/`, adaptado de 008). AAD: `vs010|llave_cliente|<cliente_id>|<versión>` en la llave envuelta y `vs010|dato|<cliente_id>|<versión>|<tabla>|<campo>|<id de fila>` en los datos: un sobre copiado a otro campo, tabla o fila no abre. Hoy solo se cifra el texto de lo que la lectura guarda.
 - La maestra va por entorno: `VIGIA_CLAVE_MAESTRA_ACTIVA=v<n>` y `VIGIA_CLAVE_MAESTRA_V<n>` (32 bytes en base64). No tiene omisión y nunca se escribe en el repo. **Perderla deja ilegibles todos los datos.** Rotar la maestra o las llaves de cliente todavía no tiene comando.
+- **Comprobación de la clave maestra** (migración 0056, tabla `clave_maestra_comprobacion`): un texto fijo sellado con cada versión, con AAD `vs010|clave_maestra|<versión>`. Solo el migrador la inserta y la lee; el agente la lee; la web y el ingreso, nada. No se cambia, ni se borra, ni se vacía (sin permiso y con disparadores). El agente nunca la crea.
+- **Quién la crea.** «Con llaves» es con llaves vivas (no destruidas) de esa versión.
+
+  | En la base | `cliente:alta` | `clave:comprobar` |
+  |---|---|---|
+  | Sin comprobación y sin llaves | La crea con la primera llave, en la misma transacción | No la crea |
+  | Sin comprobación y con llaves | Se niega y manda a `clave:comprobar` | La crea solo si la clave abre todas las llaves vivas de la versión; si no, dice de qué clientes (ids) |
+  | Con una que abre | Sigue normal | Dice que ya está |
+  | Con una que no abre | Se niega, sin escribir | Se niega, sin escribir |
+
+  `clave:comprobar` mira la versión activa o la de `--version`, e imprime versión, `resultado`, cuántas llaves abren y, si las hay, `clientesQueNoAbren`. Sale con código 0 cuando la crea o ya está (`ya_comprobada`); con `sin_llaves`, `llaves_que_no_abren` y `comprobacion_no_abre`, con error. **Con `ya_comprobada` también prueba las llaves vivas de esa versión, pero sale con código 0 aunque alguna no abra:** hay que mirar `clientesQueNoAbren`. Solo mira una versión por corrida, así que no sirve como revisión completa de las llaves. El alta y el comando toman un candado propio antes de mirar: de dos a la vez con claves distintas pasa una.
+- **Orden de despliegue:** detener el agente; actualizar primero la copia desde la que se corren los comandos; migrar (y aplicar privilegios); correr `clave:comprobar` donde ya haya llaves; y después subir web y agente y arrancar. **Una vez migrada la base no se corre ningún comando desde la copia anterior:** un alta vieja no comprueba la clave. Sin comprobación el agente no lee, no clasifica, no toca conexiones y no manda avisos.
 - La baja deja `sobre` en `NULL` en todas las versiones. **No es efectiva del todo hasta que caduquen el WAL y los respaldos**, que conservan la llave envuelta, **ni hasta que `VACUUM` recoja las tuplas muertas**, que siguen en los archivos de la tabla. Ni la llave destruida revive ni la baja se revierte (disparadores).
 
 ### Alta y baja
 - Se conectan **como `vs010_migrador`** con `VIGIA_URL_MIGRADOR`; con la app o un superusuario se niegan. El alta es una sola transacción; la baja, varias cortas (corte, espera y baja). Las dos quedan auditadas. Se exige `current_user` y `session_user` iguales a `vs010_migrador`. Los errores propios (argumentos, uuid, configuración) muestran su motivo; ante cualquier otro el comando dice que **no pudo confirmar el cambio**: hay que verificar el estado antes de repetir.
 - El nombre del cliente (sin controles ni marcas de dirección), el correo (solo ASCII, ver «Usuario y correo») y el rol (hasta 40, sin controles) se validan en el comando y en los `CHECK`. Los puntos de código de controles y marcas se definen una sola vez, en `src/validacion/texto.ts`.
 - **Rol de cliente: lista cerrada** con un solo valor, `ejecutivo` (`src/validacion/rol.ts` y `CHECK`). El administrador de IDC no es un rol de cliente. Otro rol entra por una migración. `tests/integracion/restricciones.test.ts` exige que el código y los `CHECK` coincidan.
-- El alta crea el cliente, su llave v1, su primer usuario (sin clave; entra por sesión), la relación y, si se pide, el administrador de IDC. Si el correo ya existe, falla sin decirlo: hoy no suma un usuario existente a otro cliente.
+- El alta crea el cliente, su llave v1 (y, si es la primera con esa versión de la maestra, su comprobación), su primer usuario (sin clave; entra por sesión), la relación y, si se pide, el administrador de IDC. Si el correo ya existe, falla sin decirlo: hoy no suma un usuario existente a otro cliente.
 - La baja exige exactamente 1 cliente activo y destruir todas las llaves vivas (al menos una): con seguridad por fila, una política que falte da 0 filas sin error.
 - Estos dos comandos imprimen solo ids. En el repo, solo nombres inventados y correos `.example`.
 - **La baja de un cliente no espera sin fin:** si otra transacción tiene su fila, falla a los 2 s con un mensaje claro y se puede repetir. Los datos quedan enteros; la conexión con X, si había, ya quedó cortada. Aparte, espera hasta 3 min el retiro de X.
@@ -303,10 +316,24 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Lo ll
 Cada mención leída se clasifica con el modelo local (postura, tema y gravedad). La cola está en `src/analisis/` y los ciclos en `src/agente/`.
 
 ### Los ciclos del agente
+**Solo se usa una clave maestra comprobada** (`src/agente/vigilante-de-clave.ts`). El agente abre la comprobación de cada versión cargada antes de arrancar los ciclos (10 s como mucho), reintenta cada minuto las que faltan y las revisa todas cada hora. Con una versión sin comprobar no se lee a X ni se toma ninguna mención de sus clientes (aviso por cliente, de hora en hora), no se tocan sus conexiones ni corre su plazo de 24 h, y los avisos no salen ni se pierden. **Borrar sigue igual:** solo depende de fechas. Sin ninguna comprobada tampoco se sondea el modelo.
+
+**Línea para el vigía externo** (que aún no existe): `msg` = `estado de la clave maestra`, al arrancar, cada hora y cada vez que cambia.
+
+| Campo | Qué es |
+|---|---|
+| `nivel` | `info` si todas están comprobadas; `error` si no |
+| `comprobadas` | Lista de versiones |
+| `sinComprobar` | Lista de `{version, motivo}`: `falta_comprobacion`, `no_abre`, `falta_clave` (hay comprobación de una versión sin cargar; `version` nula solo si no hay ninguna clave cargada, porque falta o porque el entorno no sirve, y además no se conoce ninguna comprobación, guardada o vista antes) o `falla_la_base` |
+| `causa` | Solo si no se pudo leer la base: la clase y el código del error; su mensaje solo si es propio (texto fijo, sin datos ni direcciones), o `sin respuesta en 10 s` |
+
+Quien vigile debe avisar si `sinComprobar` no viene vacía **o si pasan 2 h sin la línea**. No lleva clientes, valores ni sobres. Con `VIGIA_NIVEL_LOG` por encima de `info`, la línea buena no sale.
+
 Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el reloj y la base se pueden inyectar desde fuera de `src/`; `principal.ts` solo comprueba la base, lo llama y desconecta. Los arma `src/agente/ciclos.ts`. Si a uno le falta configuración no arranca, el registro dice «ciclo apagado» y qué falta, y los demás corren.
 
 | Ciclo | Cada cuánto | Qué hace | Necesita |
 |---|---|---|---|
+| Clave | 1 minuto (todo, cada hora) | Comprueba la clave maestra y escribe la línea del vigía | La base; sin clave, lo anuncia |
 | Borrar | 1 minuto, a cada cliente activo: en pausa, sin permiso o sin conectar también | Borra lo vencido y corta su análisis; quita el de una publicación que ya no está sin haber vencido (red: olvidar ya lo borra en el momento); encola lo que una lectura caída dejó; pasa lo viejo a totales | Solo la base |
 | Leer | Mira cada 5 s a quién le toca (`intervalo_lectura_min` de cada cliente); cuatro a la vez, sin esperar a las que siguen en curso, con 4 minutos de plazo | Lee X y encola lo recién leído | Conexión con X, `VIGIA_CICLO_X_DIA` y la clave maestra |
 | Clasificar | Mira cada 5 s | Clasifica la cola | Conexión con X, `VIGIA_IA_URL` (aunque sea con el valor de omisión) y la clave maestra |
@@ -375,7 +402,7 @@ La autorización de cada cliente está en `src/conexion-x/`. El agente la usa pa
 - La sesión se vuelve a validar **dentro de la transacción que guarda el canje**: si se cerró o cambió de cliente, no se guarda y se retira en X.
 - La web necesita `VIGIA_X_ID_CLIENTE`, `VIGIA_X_SECRETO_CLIENTE`, la clave maestra y `VIGIA_CICLO_X_DIA`. Sin cualquiera de ellas, o con una mal escrita o que no abra, `empezar` responde «sin_configurar»; la web arranca igual, y mirar el estado y desconectar siguen funcionando.
 
-**Encendido en la web:** poner las llaves de la app en la web permite conectar cuentas reales y necesita **autorización escrita de la Dirección**. Antes de atender clientes falta además la comprobación de la clave maestra.
+**Encendido en la web:** poner las llaves de la app en la web permite conectar cuentas reales y necesita **autorización escrita de la Dirección**. La comprobación de la clave maestra ya existe, pero, en marcha, **solo la mira el agente**: la web usa la clave que tenga en el entorno sin mirarla. Antes de atender clientes falta además el vigía externo que lea la línea del agente (ver «Los ciclos del agente»).
 
 **Despliegue de las rutas:**
 - X exige que la dirección de retorno (`VIGIA_ORIGEN` + `/api/x/retorno`) coincida exactamente con la registrada en la app. La Dirección la registra antes de conectar.
@@ -442,8 +469,8 @@ Repetirla no reenvía lo que X ya confirmó; lo no confirmado se vuelve a intent
 - Los comandos tienen 15 s por transacción: un borrado más largo falla entero y no cambia nada. Sin medir con muchas filas.
 - Si el sobre no abre (dañado, o sellado con otra versión de la llave) **y la llave del cliente sí**, la conexión queda hasta 7 días por retirar y la baja espera; luego se cierra a revisar en X.
 - Si el cliente no tiene llave vigente, pasa lo mismo: sus retiros se cierran a revisar en X a los 7 días de pedidos. Si la tiene y no abre, no se toca nada durante 24 h, con un aviso cada hora: puede ser la clave maestra la que está mal. Las 24 h se cuentan en memoria y vuelven a empezar si el agente se reinicia.
-- **Una clave maestra con otro valor y la misma versión no se distingue de una llave dañada:** pasadas esas 24 h se cierran a revisar en X los retiros que ya cumplieron los 7 días, de todos los clientes y con permisos quizá vivos. Hay que atender el aviso el mismo día.
-- Si falta la versión de la clave maestra que pide la llave, no se toca ninguna fila y se avisa cada hora. Si falta la clave maestra entera, el ciclo no arranca y se dice una sola vez, al arrancar.
+- **Una clave maestra con otro valor no cuenta:** solo corren las 24 h (y después los 7 días) con una versión comprobada en ese momento, según `kid_maestra`. Si no lo está o deja de estarlo, no se toca nada y se olvida lo contado, que también vive solo lo que el proceso.
+- Si la versión de la clave maestra que pide la llave falta o no está comprobada, no se toca ninguna fila y se avisa cada hora. Si falta la clave maestra entera, el ciclo no arranca y se dice una sola vez, al arrancar (además de la línea de cada hora).
 - Con un parámetro de gasto inválido los retiros siguen, pero lo que cuesta comprobarlos en X no queda anotado en el gasto; solo se avisa.
 - Sin las llaves de la app la cola no corre: el aviso de un corte cuya respuesta se perdió tampoco sale hasta ponerlas.
 - Un fallo de certificado o de TLS cuenta como enviado aunque nada llegara a X.
@@ -473,7 +500,9 @@ Migración 0054. Guarda el número de cada persona por cliente y confirma que es
 - **El número** solo existe cifrado con la llave del cliente. La web lo escribe y no lo vuelve a leer: ve los dos últimos dígitos. Hoy solo celulares de Colombia (`src/avisos/numero.ts`). Las pruebas usan el prefijo `+999`, que no es de ningún país.
 - **Tablas:** `aviso_aceptacion` (texto, versión y hora que pone la base), `aviso_solicitud` y `aviso_intento` (número sin confirmar y código), `aviso_destino` (solo lo confirmado), `aviso_despedida` (número anterior) y `aviso_tope` (huellas para los topes, sin cliente ni persona). El agente no tiene ninguna: entra por funciones, sobre su cliente activo.
 - **Intentos:** a lo más 5 sin revisar por solicitud (el alta se rechaza) y 200 evaluados por pasada. Lo que un alta abierta de la web tenga tomado se salta y sale en la siguiente.
-- **Transacciones:** `emitirCodigos` abre las suyas (atender en una y cada código en otra); la purga no espera a nadie salvo en despedidas y topes.
+- **Sin clave:** si la maestra no está comprobada o la llave del cliente está dañada, las solicitudes siguen `pedida`, sin gastar intento ni dejar señuelo, y pedir destinos o despedidas falla (nunca responde vacío ni cierra nada). La purga de lo vencido se confirma antes de abrir ninguna llave.
+- **Quien conecte `emitirCodigos`, `destinosDe` y `despedidasDe`** (hoy no las llama ningún ciclo) pide el llavero al vigilante en cada uso, sin guardarlo, y limita el aviso de llave no disponible a una vez por hora.
+- **Transacciones:** `emitirCodigos` abre las suyas (atender, las llaves y cada código, cada una en la suya); la purga no espera a nadie salvo en despedidas y topes.
 - **Código:** 6 números, 10 minutos, un uso, 5 intentos. La web no recibe veredicto: lo evalúa el agente. Por persona, en todos sus clientes, 5 solicitudes o 10 fallos por hora, y 10 códigos en 24 h, señuelos incluidos (queda en «muchos»). Nada de esto toca lo ya confirmado: sigue siendo destino. En 24 h: 20 códigos por cliente, 5 códigos o 15 fallos por número y 100 en total; sobre esos topes queda un señuelo, igual a la vista, que no sale ni abre.
 - **Aceptación:** cada solicitud lleva la suya; no se cambia. Apagar la conserva. **Solo la borra la baja** de la persona o del cliente.
 - **Apagar** vale en todos sus clientes y responde siempre igual. Exige un cliente activo en el que la persona pueda estar.
@@ -538,7 +567,17 @@ Migración 0055. Decide cuándo hay que avisar y lo deja en cola. **Todavía no 
 ## Despliegue
 Con la 0055 y el filtro de lo vencido en «Ahora», este orden exacto: **1)** agente detenido, **2)** migrar, **3)** aplicar `prisma/privilegios.sql` y **4)** después, el código nuevo. Sin el permiso de `vence_en` en `analisis_mencion` para la web, «Ahora» falla entera.
 
+Con la 0056 el orden es el de «Llaves por cliente»: primero la copia de los comandos, luego `clave:comprobar` donde ya haya llaves, y después web y agente. Sin comprobación, el agente arranca y borra lo vencido, pero no lee, no clasifica ni toca conexiones.
+
 ## Límites conocidos
+- **Una llave dañada en una base anterior a la comprobación no tiene salida por comando:** `clave:comprobar` no la crea mientras alguna llave viva de la versión no abra. Dar de baja a ese cliente destruye su llave, pero si tiene un retiro de X sin enviar la baja se niega, y el agente sin comprobación no lo envía: ese caso queda sin salida por comando. Solo puede darse en una base anterior a la 0056; las nuevas nacen con su comprobación.
+- **Sin clave comprobada no se limpia lo vencido de las conexiones:** el agente no borra los intentos de conexión vencidos (`x_intento`) ni mueve las filas de `x_autorizacion` que vencieron. No son textos de terceros. Nada vencido vuelve a servir: la web mira la fecha al tomar un intento, guardar el canje y confirmar, y aparta la conexión abierta vencida antes de empezar otro intento. Un intento vencido de otra persona se queda en la tabla, pero ni cuenta ni sirve. Al comprobarse la clave, la ronda siguiente del agente lo limpia.
+- **Si se daña la comprobación y no las llaves** (o se restaura un respaldo hecho con otra clave), se nota al arrancar. Con la clave buena y una comprobación dañada solo se arregla con una migración revisada.
+- **La comprobación se revisa entera cada hora, no en cada uso:** tras restaurar una base hay que reiniciar el agente.
+- **Una primera alta con la clave equivocada en una base vacía la deja fija:** la comprobación nace con esa clave y no se cambia. Por eso, tras la primera alta se mira en la línea del agente que la versión salga en `comprobadas` antes de cargar más clientes.
+- **No se precarga una versión sin activarla, ni se retira del entorno una que tenga comprobación:** en los dos casos la línea queda en error. Retirar versiones es asunto de la rotación, que aún no existe y tendrá que resolverlo.
+- **La base no impide que el sobre de una llave nombre otra versión que `kid_maestra`:** si nombra una sin comprobar, ese cliente queda sin leer y sin retirar, no se cierra nada y el motivo que se registra culpa a la clave maestra. Falla por el lado seguro.
+- **La línea de la clave maestra todavía no la lee nadie:** el vigía externo no está construido.
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
 - **Con más llegadas que capacidad se atiende lo más nuevo:** lo viejo y lo que ya falló puede vencer sin analizar. Queda contado como `vencida`.
 - **El contador del modelo es en memoria y solo admite costo cero.** Un cliente sin saldo o con el contador caído no frena a los demás (se le suelta la mención y descansa un minuto), pero antes de conectar un modelo que cobre hace falta un contador que guarde en la base.
@@ -605,6 +644,7 @@ Con la 0055 y el filtro de lo vencido en «Ahora», este orden exacto: **1)** ag
   - `tests/unit/db/camino-unico.candado.test.ts`: el camino único de la sección anterior.
 - **Compuerta del apagado:** `tests/integracion/agente-conexion.test.ts`, «COMPUERTA · apagar con una renovación en vuelo guarda el permiso nuevo antes de terminar».
 - **Prueba del proceso real:** `tests/integracion/arranque.test.ts` lanza el agente con su base y exige el apagado limpio con SIGTERM (código 0); `tests/unit/agente/proceso.test.ts` exige que sin poder arrancar salga con código 1.
+- **Las pruebas de integración que encienden el agente solo corren en el CI** o con `VIGIA_PRUEBAS_CON_AGENTE=si`: fuera fallan al cargar (`tests/unit/infra/agente-solo-en-ci.candado.test.ts`).
 
 ## Pendientes conocidos (PR 1c y PR 3)
 - **Selector de clientes:** requisito antes del segundo cliente. Hoy, con cero o varios, no se puede elegir desde la web.
@@ -622,6 +662,7 @@ Con la 0055 y el filtro de lo vencido en «Ahora», este orden exacto: **1)** ag
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.25 · 2027-01-01 · Desarrollo Vigía · clave maestra comprobada (0056): comando `clave:comprobar`, vigilante del agente, línea para el vigía externo y avisos que esperan sin perder nada
 > v0.24 · 2027-01-01 · Desarrollo Vigía · PR 1 de avisos: filtro único de lo vencido, pico, cola, corte y ciclo «avisar» que solo encola (0055)
 > v0.23 · 2027-01-01 · Desarrollo Vigía · PR 2 de avisos (#1215), a quién: números y confirmación por código (0054)
 > v0.22 · 2027-01-01 · Desarrollo Vigía · PR 4b-2, parte C: rutas para conectar, confirmar, rechazar, desconectar y mirar el estado; la sesión se valida al guardar el canje y la web lee una fila a la vez

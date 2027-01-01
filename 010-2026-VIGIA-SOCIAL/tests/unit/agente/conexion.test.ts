@@ -14,7 +14,7 @@ function montar(entorno: Record<string, string>) {
     enCliente: () => () => Promise.reject(new Error("aquí no se usa la base")),
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(JSON.parse(l)) }),
     entorno,
-    llavero: { activa: "v1", claves: new Map() },
+    llavero: () => ({ activa: "v1", claves: new Map(), tandas: new Map() }),
     x,
   });
   return { conexion, lineas, x };

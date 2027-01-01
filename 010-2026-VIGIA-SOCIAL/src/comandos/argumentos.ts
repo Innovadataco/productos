@@ -23,6 +23,7 @@ export const USO = `Uso:
   revocar-llaves --correo <correo> --operador <correo> (--llave <id> | --todas)
   baja-cuenta --correo <correo> --operador <correo>
   purgar --operador <correo>
+  clave-comprobar [--version v<n>]
   aviso-cargar --cliente <id> --correo <correo> --operador <correo>   (el número se pide aparte)`;
 
 export type Orden =
@@ -36,7 +37,8 @@ export type Orden =
   | { comando: "revocar-llaves"; datos: DatosDeRevocacion }
   | { comando: "baja-cuenta"; datos: DatosDeBajaDeCuenta }
   | { comando: "purgar"; datos: DatosDePurga }
-  | { comando: "aviso-cargar"; datos: DatosDeCarga };
+  | { comando: "aviso-cargar"; datos: DatosDeCarga }
+  | { comando: "clave-comprobar"; datos: { version?: string } };
 
 const CUENTA = { correo: { type: "string" }, operador: { type: "string" } } as const;
 
@@ -123,9 +125,15 @@ function ordenDeAviso(comando: string | undefined, resto: string[]): Orden | und
   return { comando, datos: { clienteId: cliente, correo, operador } };
 }
 
+function ordenDeClave(comando: string | undefined, resto: string[]): Orden | undefined {
+  if (comando !== "clave-comprobar") return undefined;
+  const { version } = valores(resto, { version: { type: "string" } });
+  return { comando, datos: typeof version === "string" ? { version } : {} };
+}
+
 export function leerArgumentos([comando, ...resto]: string[]): Orden {
   const orden = ordenDeCliente(comando, resto) ?? ordenDeX(comando, resto) ?? ordenDeCuenta(comando, resto)
-    ?? ordenDeAviso(comando, resto);
+    ?? ordenDeAviso(comando, resto) ?? ordenDeClave(comando, resto);
   if (!orden) throw new ErrorComando(USO);
   return orden;
 }

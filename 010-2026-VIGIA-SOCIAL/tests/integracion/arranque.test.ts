@@ -11,6 +11,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vite
 import { comprobarRol, RolInesperado, type RolDeBase } from "@/db/comprobar-rol";
 import { conectar, urlDe, type Rol } from "./apoyo/conexiones";
 import { sinDejarRastro } from "./apoyo/transacciones";
+import { exigirCiParaEncenderElAgente } from "./apoyo/solo-en-ci";
+
+exigirCiParaEncenderElAgente();
 
 const RAIZ = fileURLToPath(new URL("../..", import.meta.url));
 const MS_POR_SEGUNDO = 1e3;

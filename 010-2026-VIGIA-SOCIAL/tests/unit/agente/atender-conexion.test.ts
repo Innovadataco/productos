@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { crearConexion } from "@/agente/conexion";
 import { generarLlaveCliente } from "@/cifrado/llave-cliente";
-import type { Llavero } from "@/cifrado/llavero";
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
 import { crearRegistro } from "@/registro/log";
 import { Secreto } from "@/x/secreto";
@@ -16,12 +16,15 @@ const CLIENTE = uuid(501);
 const AHORA = new Date("2030-01-02T00:00:00.000Z");
 const HORA = 3_600_000;
 const DIA = 24 * HORA;
-const llaveroDe = (kid: string): Llavero => ({ activa: kid, claves: new Map([[kid, randomBytes(32)]]) });
+const llaveroDe = (kid: string): LlaveroVigente =>
+  ({ activa: kid, claves: new Map([[kid, randomBytes(32)]]), tandas: new Map([[kid, 1]]) });
 const LLAVERO = llaveroDe("v1");
+const SIN_CLAVES: LlaveroVigente = { activa: "", claves: new Map(), tandas: new Map() };
 const SOBRE = generarLlaveCliente(CLIENTE, 1, LLAVERO).sobre;
 const APP = { VIGIA_X_ID_CLIENTE: "app-inventada", VIGIA_X_SECRETO_CLIENTE: "secreto-inventado" };
 /** De otro cliente: el sobre no se puede autenticar, como uno dañado. */
-const DANADO = { version: 1, sobre: generarLlaveCliente(uuid(502), 1, LLAVERO).sobre };
+const DANADO = { version: 1, sobre: generarLlaveCliente(uuid(502), 1, LLAVERO).sobre, kidMaestra: "v1" };
+const PROPIA = { version: 1, sobre: SOBRE, kidMaestra: "v1" };
 
 function porRetirar(pedidaHaceMs = 0) {
   const cifrador = abrirCifradorDePermiso({ clienteId: CLIENTE, version: 1, sobre: SOBRE, llavero: LLAVERO });
@@ -40,7 +43,7 @@ function porRetirar(pedidaHaceMs = 0) {
 }
 
 interface Opciones extends Partial<OpcionesBaseConexion> {
-  readonly llavero?: Llavero;
+  readonly llavero?: LlaveroVigente;
   readonly entorno?: Record<string, string>;
   readonly guion?: readonly Paso[];
   /** Se espera antes de que X conteste. */
@@ -52,7 +55,7 @@ function montar(o: Opciones = {}) {
   const base = crearBaseConexion({
     clienteId: CLIENTE,
     filas: o.filas ?? [porRetirar()],
-    llave: o.llave === undefined ? { version: 1, sobre: SOBRE } : o.llave,
+    llave: o.llave === undefined ? PROPIA : o.llave,
   });
   const simulado = crearXSimulado(o.guion ?? [revocado, revocado, caido]);
   const fetch = (async (...args: Parameters<typeof globalThis.fetch>) => {
@@ -65,7 +68,7 @@ function montar(o: Opciones = {}) {
     enCliente: base.enCliente,
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(JSON.parse(l)) }),
     entorno: o.entorno ?? APP,
-    llavero: o.llavero ?? LLAVERO,
+    llavero: () => o.llavero ?? LLAVERO,
     x: dependencias(fetch, { ahora: () => reloj }).d,
   });
   const atender = (senal = new AbortController().signal) => conexion.atender(CLIENTE, senal);
@@ -103,7 +106,7 @@ describe("apagar con un retiro en vuelo", () => {
       enCliente: () => () => Promise.reject(new TypeError("base caída")),
       registro: crearRegistro({ nivel: "info", escribir: () => {} }),
       entorno: APP,
-      llavero: LLAVERO,
+      llavero: () => LLAVERO,
       x: dependencias(() => Promise.reject(new Error("no se llama"))).d,
     });
     const ronda = conexion.atender(CLIENTE, new AbortController().signal);
@@ -121,7 +124,7 @@ describe("apagar con un retiro en vuelo", () => {
   });
 });
 
-/** La misma versión con otro valor: el error de configuración que no se distingue de un sobre dañado. */
+/** Una clave que se dio por comprobada y no abre: para el cifrador es igual que un sobre dañado. */
 const MAESTRA_ERRADA = llaveroDe("v1");
 const noRetira = { estado: 400 };
 
@@ -142,7 +145,7 @@ describe("la llave del cliente no abre: no se toca nada hasta 24 h seguidas", ()
     const m = montar({ llave: DANADO, guion: [noRetira, noRetira] });
     await m.atender();
     m.avanzar(23 * HORA);
-    m.base.ponerLlave({ version: 1, sobre: SOBRE });
+    m.base.ponerLlave(PROPIA);
     await m.atender();
     const escritas = m.base.escrito.length;
     expect(escritas).toBeGreaterThan(0);
@@ -156,11 +159,11 @@ describe("la llave del cliente no abre: no se toca nada hasta 24 h seguidas", ()
     expect(m.base.escrito.length).toBeGreaterThan(escritas);
   });
 
-  test("el aviso dice desde el principio las dos causas, el margen y qué pasa después, sin datos sensibles", async () => {
+  test("el aviso dice desde el principio la causa, el margen y qué pasa después, sin datos sensibles", async () => {
     const m = montar({ llave: DANADO });
     await m.atender();
     const [aviso] = m.dichas("la llave del cliente no abre");
-    for (const trozo of ["dañada", "la clave maestra tiene otro valor", "24 h", "a los 7 días", "revisar en X"]) {
+    for (const trozo of ["dañada", "clave maestra comprobada", "24 h", "a los 7 días", "revisar en X"]) {
       expect(aviso!.msg).toContain(trozo);
     }
     expect(JSON.stringify(m.lineas)).not.toMatch(/senuelo|secreto-inventado/);
@@ -192,9 +195,9 @@ describe("no hay llave vigente: no hay duda de configuración", () => {
 
 describe("falta la clave MAESTRA: no se toca ninguna fila", () => {
   test.each([
-    ["el sobre pide una versión que no está cargada", llaveroDe("v2"), { version: 1, sobre: SOBRE }],
-    ["el llavero está vacío", { activa: "", claves: new Map() }, { version: 1, sobre: SOBRE }],
-    ["el llavero está vacío y no hay llave vigente", { activa: "", claves: new Map() }, null],
+    ["el sobre pide una versión que no está cargada", llaveroDe("v2"), PROPIA],
+    ["el llavero está vacío", SIN_CLAVES, PROPIA],
+    ["el llavero está vacío y no hay llave vigente", SIN_CLAVES, null],
   ] as const)("si %s, no escribe ni llama, ni pasados los 7 días, y lo dice sin repetirlo", async (_, llavero, llave) => {
     const m = montar({ llavero, llave, filas: [porRetirar(8 * DIA)] });
     await m.atender();

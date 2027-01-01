@@ -20,7 +20,7 @@ export interface OpcionesBaseConexion {
   readonly clienteId: string;
   readonly filas?: readonly FilaSimulada[];
   /** Nula: el cliente no tiene una llave vigente. */
-  readonly llave: { readonly version: number; readonly sobre: unknown } | null;
+  readonly llave: { readonly version: number; readonly sobre: unknown; readonly kidMaestra: string } | null;
 }
 
 export function crearBaseConexion({ clienteId, filas = [], llave }: OpcionesBaseConexion) {

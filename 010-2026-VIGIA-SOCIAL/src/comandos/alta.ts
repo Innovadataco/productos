@@ -10,6 +10,7 @@ import { normalizarCorreo } from "@/validacion/correo";
 import { ROLES_CLIENTE } from "@/validacion/rol";
 import { CARACTER_NO_ADMITIDO } from "@/validacion/texto";
 import { ponerPlazoDeCandado, traduciendoOcupado } from "./candado";
+import { bloquearComprobacion, exigirClaveParaAlta } from "./clave";
 import { bloquearAdministradores } from "./cuenta/operador";
 import { ErrorComando } from "./errores";
 import { exigirMigrador } from "./exigir-migrador";
@@ -45,13 +46,16 @@ type Alta = { clienteId: string; usuarioId: string };
 export async function altaEnTransaccion(tx: Transaccion, datos: DatosDeAlta, llavero: Llavero): Promise<Alta> {
   await exigirMigrador(tx);
   const limpios = validar(datos);
-  if (!limpios.administrador) return insertar(tx, limpios, llavero);
-  // Con administrador entra en el turno de las cuentas: plazo antes del candado y el mismo aviso de ocupado.
+  // Plazo antes de cualquier candado y el mismo aviso de ocupado que los demás comandos.
   return traduciendoOcupado(async () => {
     await ponerPlazoDeCandado(tx);
     // Antes de insertar el usuario y en el mismo orden que `cuenta:alta-admin`: con el mismo correo a la vez, tomarlo
     // después se interbloquea.
-    await bloquearAdministradores(tx);
+    if (limpios.administrador) await bloquearAdministradores(tx);
+    // Siempre después del de administradores, y solo lo toman el alta y `clave:comprobar`: no hay cruce posible. Las
+    // bajas no lo piden.
+    await bloquearComprobacion(tx);
+    await exigirClaveParaAlta(tx, llavero);
     return insertar(tx, limpios, llavero);
   });
 }

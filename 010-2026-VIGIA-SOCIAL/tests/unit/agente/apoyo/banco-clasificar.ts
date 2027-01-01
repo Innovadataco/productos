@@ -34,6 +34,9 @@ export interface OpcionesBanco {
   readonly contador?: (cliente: string) => ContadorGasto | undefined;
   readonly sinConfigurar?: readonly string[];
   readonly noPrepara?: readonly string[];
+  /** Lo que lanza preparar a cualquiera, y si hay alguna clave comprobada. */
+  readonly preparaConError?: () => Error;
+  readonly hayClave?: () => boolean;
   readonly abrir?: (cliente: string, tomada: MencionTomada) => Apertura | undefined;
   readonly cola?: (real: Cola) => Cola;
 }
@@ -97,6 +100,7 @@ export function crearBanco(o: OpcionesBanco = {}) {
   const suelto = () => crearContadorEnMemoria({ gasto: 0 });
 
   const preparar: PrepararCliente = async (cliente) => {
+    if (o.preparaConError) throw o.preparaConError();
     if (o.noPrepara?.includes(cliente)) throw new Error("llave-que-no-abre");
     if (o.sinConfigurar?.includes(cliente)) return null;
     return {
@@ -120,6 +124,7 @@ export function crearBanco(o: OpcionesBanco = {}) {
       reloj,
       registro: crearRegistro({ nivel: "debug", escribir: (linea) => lineas.push(linea) }),
       plazoModeloMs: PLAZO_MS,
+      hayClave: o.hayClave,
     });
 
   let tarea = nuevaTarea();
