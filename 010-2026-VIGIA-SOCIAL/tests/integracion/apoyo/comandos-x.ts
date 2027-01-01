@@ -11,6 +11,7 @@ import { SIN_CONSTANCIA, trasComprobar, trasEnviar, type Constancia } from "@/co
 import { AJUSTES_CONEXION, type EstadoFila } from "@/conexion-x/tipos";
 import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { altaDePersona, altaDeTotal, CLASIFICADA, sembrarAnalisis } from "./analisis";
+import { filasDe } from "./avisos";
 import { CLIENTES, sembrarConexion, sembrarFilasX } from "./conexion-x";
 import { sembrarLectura } from "./lectura";
 
@@ -41,6 +42,7 @@ export async function sembrarTodo(arranque: PrismaClient, estado: EstadoFila, en
     await arranque.$transaction(async (tx) => {
       await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica");
       await sembrarFilasX(tx, c, n, n === 0 ? estado : "vigente", n === 0 ? enviados : 0);
+      for (const s of filasDe({ cliente: c.id, usuario: c.usuarios[0] }, n)) await tx.$executeRawUnsafe(s);
     });
   }
 }

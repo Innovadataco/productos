@@ -34,7 +34,7 @@ describe("apagar", () => {
     await confirmar(roles, OTRA_EN_A, 14);
     await pedirYEmitir(roles, DOBLE_EN_B, 15);
     const aceptaciones = await contar(roles.arranque, "aviso_aceptacion");
-    expect(await apagar(roles, DOBLE_EN_A)).toBeUndefined();
+    await apagar(roles, DOBLE_EN_A);
 
     expect(await numeros(A.id)).toEqual([numeroDePrueba(14)]);
     expect(await numeros(B.id)).toEqual([]);
@@ -48,13 +48,16 @@ describe("apagar", () => {
   });
 
   test("responde y audita igual con cero, uno o dos clientes", async () => {
-    const respuestas = [await apagar(roles, DOBLE_EN_A)];
+    // Lo que contesta la base, no lo que devuelve `apagarAvisos`, que no devuelve nada.
+    const responde = () => comoPersona(roles, DOBLE_EN_A, (tx) =>
+      tx.$queryRaw`SELECT public.vs010_aviso_apagar()::text AS respuesta`);
+    const respuestas = [await responde()];
     await confirmar(roles, DOBLE_EN_A, 12);
-    respuestas.push(await apagar(roles, DOBLE_EN_A));
+    respuestas.push(await responde());
     await confirmar(roles, DOBLE_EN_A, 12);
     await confirmar(roles, DOBLE_EN_B, 12);
-    respuestas.push(await apagar(roles, DOBLE_EN_A));
-    expect(respuestas).toEqual([undefined, undefined, undefined]);
+    respuestas.push(await responde());
+    expect(respuestas).toEqual(Array(3).fill([{ respuesta: "" }]));
     expect(await contar(roles.arranque, "auditoria_cuenta", "accion = 'AVISOS_APAGADOS'")).toBe(3);
   });
 
