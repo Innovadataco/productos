@@ -390,12 +390,14 @@ BEGIN
   -- próxima pasada. Así no se cruza con las bajas, que borran en el mismo orden.
   DELETE FROM public.aviso_intento AS i WHERE i.id IN (
     SELECT x.id FROM public.aviso_intento AS x JOIN public.aviso_solicitud AS s ON s.id = x.solicitud_id
-    WHERE x.escrito_en < v_limite OR (s.pedida_en < v_limite AND s.estado <> 'por_aceptar')
+    WHERE x.escrito_en < v_limite OR (s.pedida_en < v_limite AND s.estado <> 'por_aceptar'
+      AND (s.emitida_en IS NULL OR s.emitida_en < v_limite))
     FOR UPDATE OF x SKIP LOCKED);
+  -- Lo emitido en las últimas 24 h todavía cuenta para el tope de la persona.
   -- Lo que cargó el comando espera a la persona: no vence. Con intentos aún puestos, tampoco: borrarlos esperaría.
   DELETE FROM public.aviso_solicitud AS s WHERE s.id IN (
     SELECT v.id FROM public.aviso_solicitud AS v
-    WHERE v.pedida_en < v_limite AND v.estado <> 'por_aceptar'
+    WHERE v.pedida_en < v_limite AND v.estado <> 'por_aceptar' AND (v.emitida_en IS NULL OR v.emitida_en < v_limite)
       AND NOT EXISTS (SELECT 1 FROM public.aviso_intento AS x WHERE x.solicitud_id = v.id)
     FOR UPDATE SKIP LOCKED);
   RETURN QUERY SELECT s.id, s.usuario_id, s.numero_sobre, s.llave_version FROM public.aviso_solicitud AS s
@@ -435,11 +437,14 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   v_ahora := pg_catalog.clock_timestamp();
 
-  -- Los de la persona, en todos sus clientes: 5 solicitudes o 10 fallos por hora.
+  -- Los de la persona, en todos sus clientes: 5 solicitudes o 10 fallos por hora, y 10 códigos en 24 h, señuelos
+  -- incluidos.
   IF (SELECT count(*) FROM public.aviso_solicitud AS s WHERE s.usuario_id = v_usuario AND s.estado <> 'por_aceptar'
         AND s.pedida_en > v_ahora - interval '1 hour' AND s.pedida_en <= v_pedida) > 5
      OR (SELECT coalesce(sum(5 - s.restantes), 0) FROM public.aviso_solicitud AS s WHERE s.usuario_id = v_usuario
-        AND s.emitida_en > v_ahora - interval '1 hour') >= 10 THEN
+        AND s.emitida_en > v_ahora - interval '1 hour') >= 10
+     OR (SELECT count(*) FROM public.aviso_solicitud AS s WHERE s.usuario_id = v_usuario
+        AND s.emitida_en > v_ahora - interval '24 hours') >= 10 THEN
     UPDATE public.aviso_solicitud AS s SET estado = 'muchos' WHERE s.id = p_solicitud;
     RETURN false;
   END IF;

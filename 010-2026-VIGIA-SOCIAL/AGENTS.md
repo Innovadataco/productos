@@ -440,7 +440,7 @@ Migración 0054. Guarda el número de cada persona por cliente y confirma que es
 - **Tablas:** `aviso_aceptacion` (texto, versión y hora que pone la base), `aviso_solicitud` y `aviso_intento` (número sin confirmar y código), `aviso_destino` (solo lo confirmado), `aviso_despedida` (número anterior) y `aviso_tope` (huellas para los topes, sin cliente ni persona). El agente no tiene ninguna: entra por funciones, sobre su cliente activo.
 - **Intentos:** a lo más 5 sin revisar por solicitud (el alta se rechaza) y 200 evaluados por pasada. Lo que un alta abierta de la web tenga tomado se salta y sale en la siguiente.
 - **Transacciones:** `emitirCodigos` abre las suyas (atender en una y cada código en otra); la purga no espera a nadie salvo en despedidas y topes.
-- **Código:** 6 números, 10 minutos, un uso, 5 intentos. La web no recibe veredicto: lo evalúa el agente. Por persona, en todos sus clientes, 5 solicitudes o 10 fallos por hora (queda en «muchos»). En 24 h: 20 códigos por cliente, 5 códigos o 15 fallos por número y 100 en total; sobre esos topes queda un señuelo, igual a la vista, que no sale ni abre.
+- **Código:** 6 números, 10 minutos, un uso, 5 intentos. La web no recibe veredicto: lo evalúa el agente. Por persona, en todos sus clientes, 5 solicitudes o 10 fallos por hora, y 10 códigos en 24 h, señuelos incluidos (queda en «muchos»). Nada de esto toca lo ya confirmado: sigue siendo destino. En 24 h: 20 códigos por cliente, 5 códigos o 15 fallos por número y 100 en total; sobre esos topes queda un señuelo, igual a la vista, que no sale ni abre.
 - **Aceptación:** cada solicitud lleva la suya; no se cambia. Apagar la conserva. **Solo la borra la baja** de la persona o del cliente.
 - **Apagar** vale en todos sus clientes y responde siempre igual.
 - **Horario:** aquí solo se guarda y se entrega. La regla que aplicará la cola: a la hora de inicio se manda lo que siga vigente, alerta o corte, con la hora en que empezó; lo que ya pasó no se manda.
@@ -465,7 +465,7 @@ La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente
 **Límites:**
 - Una web comprometida puede apagar avisos o desviarlos a un teléfono que controle.
 - Quien conozca un número puede agotar sus topes y dejarlo 24 h sin códigos. No sumar los señuelos no lo cierra.
-- Los señuelos cuentan en los 20 códigos por cliente y día: una persona puede agotar el cupo de su cliente.
+- Los señuelos cuentan en los 20 códigos por cliente y día: dos personas juntas todavía pueden agotar el cupo de su cliente.
 - El tope de intentos es por solicitud; no hay tope de solicitudes que la web pueda insertar.
 
 ## Límites conocidos
