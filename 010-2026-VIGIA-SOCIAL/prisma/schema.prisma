@@ -597,6 +597,8 @@ model AvisoAceptacion {
   destinos    AvisoDestino[]
 
   @@unique([id, clienteId, usuarioId], map: "aviso_aceptacion_de_quien")
+  @@index([clienteId], map: "aviso_aceptacion_cliente_idx")
+  @@index([usuarioId], map: "aviso_aceptacion_usuario_idx")
   @@map("aviso_aceptacion")
 }
 
@@ -619,7 +621,7 @@ model AvisoSolicitud {
 
   cliente    Cliente          @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   usuario    Usuario          @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  aceptacion AvisoAceptacion? @relation(fields: [aceptacionId, clienteId, usuarioId], references: [id, clienteId, usuarioId], onDelete: Restrict, onUpdate: Restrict)
+  aceptacion AvisoAceptacion? @relation(fields: [aceptacionId, clienteId, usuarioId], references: [id, clienteId, usuarioId], onDelete: Restrict, onUpdate: Restrict, map: "aviso_solicitud_aceptacion_fkey")
   intentos   AvisoIntento[]
 
   @@unique([id, clienteId, usuarioId], map: "aviso_solicitud_de_quien")
@@ -637,7 +639,7 @@ model AvisoIntento {
   escritoEn    DateTime  @default(dbgenerated("clock_timestamp()")) @map("escrito_en") @db.Timestamptz(6)
   evaluadoEn   DateTime? @map("evaluado_en") @db.Timestamptz(6)
 
-  solicitud AvisoSolicitud @relation(fields: [solicitudId, clienteId, usuarioId], references: [id, clienteId, usuarioId], onDelete: Cascade, onUpdate: Restrict)
+  solicitud AvisoSolicitud @relation(fields: [solicitudId, clienteId, usuarioId], references: [id, clienteId, usuarioId], onDelete: Cascade, onUpdate: Restrict, map: "aviso_intento_solicitud_fkey")
 
   @@index([solicitudId], map: "aviso_intento_solicitud_idx")
   @@map("aviso_intento")
@@ -656,9 +658,10 @@ model AvisoDestino {
   horarioDesde DateTime? @map("horario_desde") @db.Time(6)
   horarioHasta DateTime? @map("horario_hasta") @db.Time(6)
 
-  aceptacion AvisoAceptacion @relation(fields: [aceptacionId, clienteId, usuarioId], references: [id, clienteId, usuarioId], onDelete: Restrict, onUpdate: Restrict)
+  aceptacion AvisoAceptacion @relation(fields: [aceptacionId, clienteId, usuarioId], references: [id, clienteId, usuarioId], onDelete: Restrict, onUpdate: Restrict, map: "aviso_destino_aceptacion_fkey")
 
   @@id([clienteId, usuarioId])
+  @@index([usuarioId], map: "aviso_destino_usuario_idx")
   @@map("aviso_destino")
 }
 
@@ -677,6 +680,8 @@ model AvisoDespedida {
   usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([numeroHuella, creadaEn], map: "aviso_despedida_huella_idx")
+  @@index([clienteId], map: "aviso_despedida_cliente_idx")
+  @@index([usuarioId], map: "aviso_despedida_usuario_idx")
   @@map("aviso_despedida")
 }
 

@@ -17,6 +17,8 @@ CREATE TABLE aviso_aceptacion (
   CONSTRAINT aviso_aceptacion_usuario_id_fkey FOREIGN KEY (usuario_id)
     REFERENCES usuario (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );
+CREATE INDEX aviso_aceptacion_cliente_idx ON aviso_aceptacion (cliente_id);
+CREATE INDEX aviso_aceptacion_usuario_idx ON aviso_aceptacion (usuario_id);
 
 -- El número todavía sin confirmar y su código.
 CREATE TABLE aviso_solicitud (
@@ -101,6 +103,7 @@ CREATE TABLE aviso_destino (
   CONSTRAINT aviso_destino_aceptacion_fkey FOREIGN KEY (aceptacion_id, cliente_id, usuario_id)
     REFERENCES aviso_aceptacion (id, cliente_id, usuario_id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );
+CREATE INDEX aviso_destino_usuario_idx ON aviso_destino (usuario_id);
 
 -- El número anterior, ya confirmado, para un último mensaje. No es destino: no sirve para alertas.
 CREATE TABLE aviso_despedida (
@@ -123,6 +126,8 @@ CREATE TABLE aviso_despedida (
     REFERENCES usuario (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );
 CREATE INDEX aviso_despedida_huella_idx ON aviso_despedida (numero_huella, creada_en);
+CREATE INDEX aviso_despedida_cliente_idx ON aviso_despedida (cliente_id);
+CREATE INDEX aviso_despedida_usuario_idx ON aviso_despedida (usuario_id);
 
 -- Lo que cuenta para los topes de un número y el global. Sin cliente ni persona: apagar no reinicia el tope.
 CREATE TABLE aviso_tope (
@@ -149,11 +154,20 @@ CREATE FUNCTION vs010_aviso_texto(p_version integer) RETURNS text
   $$;
 REVOKE ALL ON FUNCTION vs010_aviso_texto(integer) FROM PUBLIC;
 
+-- DEFINER: toma la persona y luego el cliente, así una baja en curso espera a este alta y borra también lo suyo.
 CREATE FUNCTION vs010_aviso_aceptacion_texto() RETURNS trigger
-  LANGUAGE plpgsql
+  LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
   AS $$
 BEGIN
+  PERFORM 1 FROM public.usuario AS u WHERE u.id = NEW.usuario_id AND u.estado = 'activo' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'vs010: esa persona no está activa' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM 1 FROM public.cliente AS c WHERE c.id = NEW.cliente_id AND c.estado = 'activo' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'vs010: ese cliente no está activo' USING ERRCODE = 'insufficient_privilege';
+  END IF;
   NEW.texto := public.vs010_aviso_texto(NEW.texto_version);
   IF NEW.texto IS NULL THEN
     RAISE EXCEPTION 'vs010: esa versión del texto no existe' USING ERRCODE = 'check_violation';
@@ -253,6 +267,25 @@ REVOKE ALL ON FUNCTION vs010_aviso_solicitud_cuida() FROM PUBLIC;
 CREATE TRIGGER aviso_solicitud_cuida BEFORE INSERT OR UPDATE ON aviso_solicitud
   FOR EACH ROW EXECUTE FUNCTION vs010_aviso_solicitud_cuida();
 
+-- A lo más cinco intentos sin revisar por solicitud. Después del alta, así la política ya dijo que es suya. Con la
+-- solicitud tomada, dos altas a la vez se cuentan una tras otra.
+CREATE FUNCTION vs010_aviso_intento_tope() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+BEGIN
+  PERFORM 1 FROM public.aviso_solicitud AS s WHERE s.id = NEW.solicitud_id FOR NO KEY UPDATE;
+  IF (SELECT count(*) FROM public.aviso_intento AS i
+      WHERE i.solicitud_id = NEW.solicitud_id AND i.evaluado_en IS NULL) > 5 THEN
+    RAISE EXCEPTION 'vs010:aviso_espere: hay códigos sin revisar' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_aviso_intento_tope() FROM PUBLIC;
+CREATE TRIGGER aviso_intento_tope AFTER INSERT ON aviso_intento
+  FOR EACH ROW EXECUTE FUNCTION vs010_aviso_intento_tope();
+
 CREATE FUNCTION vs010_aviso_destino_cuida() RETURNS trigger
   LANGUAGE plpgsql
   SET search_path = pg_catalog, pg_temp
@@ -351,11 +384,20 @@ BEGIN
   IF v_cliente IS NULL THEN
     RAISE EXCEPTION 'vs010: no hay un cliente activo' USING ERRCODE = 'insufficient_privilege';
   END IF;
-  DELETE FROM public.aviso_intento AS i WHERE i.escrito_en < v_limite;
-  -- Lo que cargó el comando espera a la persona: no vence.
-  DELETE FROM public.aviso_solicitud AS s WHERE s.pedida_en < v_limite AND s.estado <> 'por_aceptar';
-  DELETE FROM public.aviso_tope AS t WHERE t.en < v_limite;
   DELETE FROM public.aviso_despedida AS d WHERE d.vence_en <= pg_catalog.clock_timestamp();
+  DELETE FROM public.aviso_tope AS t WHERE t.en < v_limite;
+  -- De aquí en adelante no espera a nadie: lo que otro tiene tomado (una baja, un alta de la web) queda para la
+  -- próxima pasada. Así no se cruza con las bajas, que borran en el mismo orden.
+  DELETE FROM public.aviso_intento AS i WHERE i.id IN (
+    SELECT x.id FROM public.aviso_intento AS x JOIN public.aviso_solicitud AS s ON s.id = x.solicitud_id
+    WHERE x.escrito_en < v_limite OR (s.pedida_en < v_limite AND s.estado <> 'por_aceptar')
+    FOR UPDATE OF x SKIP LOCKED);
+  -- Lo que cargó el comando espera a la persona: no vence. Con intentos aún puestos, tampoco: borrarlos esperaría.
+  DELETE FROM public.aviso_solicitud AS s WHERE s.id IN (
+    SELECT v.id FROM public.aviso_solicitud AS v
+    WHERE v.pedida_en < v_limite AND v.estado <> 'por_aceptar'
+      AND NOT EXISTS (SELECT 1 FROM public.aviso_intento AS x WHERE x.solicitud_id = v.id)
+    FOR UPDATE SKIP LOCKED);
   RETURN QUERY SELECT s.id, s.usuario_id, s.numero_sobre, s.llave_version FROM public.aviso_solicitud AS s
     WHERE s.cliente_id = v_cliente AND s.estado = 'pedida' ORDER BY s.pedida_en;
 END
@@ -387,8 +429,9 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   PERFORM 1 FROM public.cliente AS c WHERE c.id = v_cliente AND c.estado = 'activo' FOR SHARE;
   IF NOT FOUND THEN RETURN false; END IF;
+  -- Si alguien la tiene tomada (un alta de la web), no se espera con el candado global puesto: sigue pedida.
   SELECT s.pedida_en INTO v_pedida FROM public.aviso_solicitud AS s
-  WHERE s.id = p_solicitud AND s.estado = 'pedida' FOR UPDATE;
+  WHERE s.id = p_solicitud AND s.estado = 'pedida' FOR NO KEY UPDATE SKIP LOCKED;
   IF NOT FOUND THEN RETURN false; END IF;
   v_ahora := pg_catalog.clock_timestamp();
 
@@ -446,18 +489,23 @@ BEGIN
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('vs010:aviso-topes', 0));
   FOR v_i IN SELECT i.id, i.solicitud_id, i.usuario_id, i.codigo_huella, i.escrito_en FROM public.aviso_intento AS i
-             WHERE i.cliente_id = v_cliente AND i.evaluado_en IS NULL ORDER BY i.escrito_en, i.id LOOP
+             WHERE i.cliente_id = v_cliente AND i.evaluado_en IS NULL ORDER BY i.escrito_en, i.id
+             -- Con tope: la pasada tiene plazo y retiene el candado global. Lo que sobra sale en la siguiente.
+             LIMIT 200 LOOP
     -- Antes de escribir nada: una baja o un apagado en curso se esperan.
     PERFORM 1 FROM public.usuario AS u WHERE u.id = v_i.usuario_id AND u.estado = 'activo' FOR SHARE;
     CONTINUE WHEN NOT FOUND;
     PERFORM 1 FROM public.cliente AS c WHERE c.id = v_cliente AND c.estado = 'activo' FOR SHARE;
+    CONTINUE WHEN NOT FOUND;
+    -- Tomada por un alta de la web: se salta, sin marcar el intento, y sale en la siguiente.
+    PERFORM 1 FROM public.aviso_solicitud AS s WHERE s.id = v_i.solicitud_id FOR NO KEY UPDATE SKIP LOCKED;
     CONTINUE WHEN NOT FOUND;
     v_ahora := pg_catalog.clock_timestamp();
     UPDATE public.aviso_intento AS i SET evaluado_en = v_ahora WHERE i.id = v_i.id;
     CONTINUE WHEN NOT FOUND;
     v_n := v_n + 1;
     SELECT * INTO v_s FROM public.aviso_solicitud AS s
-    WHERE s.id = v_i.solicitud_id AND s.estado = 'enviada' FOR UPDATE;
+    WHERE s.id = v_i.solicitud_id AND s.estado = 'enviada';
     CONTINUE WHEN NOT FOUND;
     CONTINUE WHEN v_i.escrito_en < v_s.emitida_en OR v_i.escrito_en > v_s.vence_en;
 
@@ -502,9 +550,14 @@ BEGIN
     END IF;
   END LOOP;
   -- El margen deja llegar lo escrito a tiempo que aún no confirmaba su transacción.
+  -- La que aún tiene algo escrito a tiempo sin revisar no vence.
   UPDATE public.aviso_solicitud AS s SET estado = 'vencida', codigo_huella = NULL
-  WHERE s.cliente_id = v_cliente AND s.estado = 'enviada'
-    AND s.vence_en < pg_catalog.clock_timestamp() - interval '30 seconds';
+  WHERE s.id IN (SELECT v.id FROM public.aviso_solicitud AS v
+    WHERE v.cliente_id = v_cliente AND v.estado = 'enviada'
+      AND v.vence_en < pg_catalog.clock_timestamp() - interval '30 seconds'
+      AND NOT EXISTS (SELECT 1 FROM public.aviso_intento AS i
+        WHERE i.solicitud_id = v.id AND i.evaluado_en IS NULL AND i.escrito_en <= v.vence_en)
+    FOR NO KEY UPDATE SKIP LOCKED);
   RETURN v_n;
 END
 $$;

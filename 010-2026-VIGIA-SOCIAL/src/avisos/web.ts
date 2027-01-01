@@ -67,7 +67,7 @@ export interface EstadoDeAviso {
 }
 
 export async function estadoDeAviso(tx: Transaccion): Promise<EstadoDeAviso> {
-  const [destino] = await tx.$queryRaw<Array<{ ultimos: string; confirmadoEn: Date; desde: string; hasta: string }>>`
+  const [destino] = await tx.$queryRaw<Array<{ ultimos: string; confirmadoEn: Date; desde: string | null; hasta: string | null }>>`
     SELECT ultimos, confirmado_en AS "confirmadoEn", left(horario_desde::text, 5) AS desde,
       left(horario_hasta::text, 5) AS hasta FROM aviso_destino`;
   const [solicitud] = await tx.$queryRaw<Array<NonNullable<EstadoDeAviso["solicitud"]>>>`
@@ -78,7 +78,9 @@ export async function estadoDeAviso(tx: Transaccion): Promise<EstadoDeAviso> {
       ? {
           ultimos: destino.ultimos,
           confirmadoEn: destino.confirmadoEn,
-          horario: destino.desde === null ? null : { desde: destino.desde, hasta: destino.hasta },
+          horario: destino.desde === null || destino.hasta === null
+            ? null
+            : { desde: destino.desde, hasta: destino.hasta },
         }
       : null,
     solicitud: solicitud ?? null,
@@ -92,8 +94,10 @@ export async function ponerHorario(tx: Transaccion, horario: Horario | null): Pr
   if (horario && !(HORA.test(horario.desde) && HORA.test(horario.hasta) && horario.desde < horario.hasta)) {
     throw new ErrorMostrable("El horario no es válido.");
   }
-  await tx.$executeRaw`UPDATE aviso_destino
+  const cambiados = await tx.$executeRaw`UPDATE aviso_destino
     SET horario_desde = ${horario?.desde ?? null}::time, horario_hasta = ${horario?.hasta ?? null}::time`;
+  // Sin destino no hay dónde guardarlo: decir que quedó sería perderlo.
+  if (cambiados === 0) throw new ErrorMostrable("El horario se pone cuando haya un número confirmado.");
 }
 
 /** En todos sus clientes. No devuelve nada: la respuesta es la misma esté en uno o en varios. */

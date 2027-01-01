@@ -1,8 +1,8 @@
 /**
  * Entrada de los comandos `cliente:*`, `cuenta:*`, `x:*` y `aviso:*`: solo cablea el proceso (qué hace cada
  * uno, en `despacho.ts`).
- * Necesita VIGIA_URL_MIGRADOR; el alta de cliente, además, la clave maestra, y `cuenta:acceso`, VIGIA_RP_ID y
- * VIGIA_ORIGEN.
+ * Necesita VIGIA_URL_MIGRADOR; el alta de cliente y `aviso:cargar`, además, la clave maestra, y `cuenta:acceso`,
+ * VIGIA_RP_ID y VIGIA_ORIGEN.
  */
 import { ErrorCifrado } from "@/cifrado/errores";
 import { obtenerLlavero } from "@/cifrado/llavero";
