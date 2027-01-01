@@ -3,7 +3,7 @@
  * pendientes, carreras cruzadas y la duda en X que no se tapa al reconectar.
  */
 import { describe, expect, test } from "vitest";
-import { A, CUENTA, huellas, INICIO, intento, OTRA_CUENTA, permiso, sobre, usarEscenario, uuid, veinte, type FabricaAlmacenDeConexion, type Montado } from "./escenario";
+import { A, CUENTA, huellas, INICIO, intento, OTRA_CUENTA, permiso, sobre, usarEscenario, uuid, veinte, type FabricaAlmacenDeConexion, type Montado, RETIRO } from "./escenario";
 
 const T = (n: number) => uuid(5000 + n);
 const DIA = 24 * 3_600_000;
@@ -29,7 +29,7 @@ function guardarDosVeces(fabrica: FabricaAlmacenDeConexion) {
     const id = await m().identificando(1);
     await m().wa.pedirRetiro(id, "pedido");
     await m().ag.tomarRetiro(T(1));
-    await m().ag.terminarRetiro(T(1), "hecho");
+    await m().ag.terminarRetiro(T(1), RETIRO.hecho(m().ahora()));
     expect(await m().wa.guardarCanje(id, permiso("p1"))).toBe(false);
   });
 
@@ -168,7 +168,7 @@ function otroClienteYOtroTurno(fabrica: FabricaAlmacenDeConexion) {
     expect(await otro.tomarIdentificacion(T(2))).toBeNull();
     expect(await m().ag.tomarRetiro(T(3))).not.toBeNull();
     expect(await m().ag.tomarIdentificacion(T(4))).not.toBeNull();
-    await otro.terminarRetiro(T(3), "hecho");
+    await otro.terminarRetiro(T(3), RETIRO.hecho(m().ahora()));
     await otro.terminarIdentificacion(T(4), "sin_saldo");
     expect((await m().volcar(m().a.id)).map((f) => f.estado)).toEqual(["por_retirar", "identificando"]);
   });
@@ -220,7 +220,7 @@ function otroClienteYOtroTurno(fabrica: FabricaAlmacenDeConexion) {
     m().avanzar(30 * DIA);
     await m().wa.pedirRetiro(id, "pedido");
     await m().ag.tomarRetiro(T(1));
-    await m().ag.terminarRetiro(T(1), "no_confirmado");
+    await m().ag.terminarRetiro(T(1), RETIRO.no_confirmado());
     expect((await m().fila()).estado).toBe("por_retirar");
   });
 
@@ -232,10 +232,10 @@ function otroClienteYOtroTurno(fabrica: FabricaAlmacenDeConexion) {
     await m().wa.pedirRetiro(await m().conectada(1), "pedido");
     await m().ag.tomarRetiro(T(1));
     expect(await m().fila()).toMatchObject({ intentos: 1, retirosEnviados: 0 });
-    await m().agente(m().b.id).terminarRetiro(T(1), resultado);
-    await m().ag.terminarRetiro(T(9), resultado);
+    await m().agente(m().b.id).terminarRetiro(T(1), RETIRO[resultado](m().ahora()));
+    await m().ag.terminarRetiro(T(9), RETIRO[resultado](m().ahora()));
     expect((await m().fila()).retirosEnviados).toBe(0);
-    await m().ag.terminarRetiro(T(1), resultado);
+    await m().ag.terminarRetiro(T(1), RETIRO[resultado](m().ahora()));
     expect(await m().fila()).toMatchObject({ estado, retirosEnviados: enviados });
   });
 }
@@ -304,7 +304,7 @@ function dudaEnX(fabrica: FabricaAlmacenDeConexion) {
     await m().wa.pedirRetiro(id, "pedido");
     if (resultado === "no_confirmado") m().avanzar(A.abandonoRetiroMs);
     await m().ag.tomarRetiro(T(turno));
-    await m().ag.terminarRetiro(T(turno), resultado);
+    await m().ag.terminarRetiro(T(turno), RETIRO[resultado](m().ahora()));
   };
   const intentoFallido = async (n: number) => {
     await m().wa.cerrarCanje(await m().canjeando(n), { motivo: "permisos", revisarEnX: false });
@@ -358,7 +358,7 @@ function dudaEnX(fabrica: FabricaAlmacenDeConexion) {
     await m().wa.pedirRetiro(await m().conectada(1), "pedido");
     m().avanzar(A.abandonoRetiroMs);
     await m().ag.tomarRetiro(T(1));
-    await m().ag.terminarRetiro(T(1), "no_confirmado");
+    await m().ag.terminarRetiro(T(1), RETIRO.no_confirmado());
     await m().identificando(2);
     expect(await m().wa.ultima()).toMatchObject({ estado: "identificando", revisarEnX: true });
     expect(m().ahora().getTime()).toBeGreaterThan(INICIO.getTime());

@@ -1,4 +1,5 @@
 /** El almacén de la web en memoria: lo que ese rol puede hacer con las filas de su cliente. */
+import { SIN_CONSTANCIA } from "@/conexion-x/constancia";
 import type { AlmacenWeb, Huellas, IntentoNuevo, PermisoCifrado } from "@/conexion-x/almacen";
 import { motivoPermitido, vencida } from "@/conexion-x/transiciones";
 import type { FilaVisible } from "@/conexion-x/tipos";
@@ -14,7 +15,7 @@ function canjeNuevo(i: IntentoGuardado, b: BaseMemoria): FilaCompleta {
     cuenta: null, venceEn: new Date(b.ahora().getTime() + b.ajustes.canjeMs), confirmadaEn: null, turnoId: null,
     turnoVenceEn: null, renovacionEnvios: 0, intentos: 0, proximoEn: null, retiroPedidoEn: null,
     permisoSobrante: false, revisarEnX: false, accesoEmitidoEn: null, renovacionRechazos: 0, turnoAplicado: null,
-    retirosEnviados: 0,
+    retirosEnviados: 0, constancia: SIN_CONSTANCIA,
   };
 }
 

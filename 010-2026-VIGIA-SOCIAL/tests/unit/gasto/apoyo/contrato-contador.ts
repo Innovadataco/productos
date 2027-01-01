@@ -3,7 +3,7 @@
  * mañana contra la base, con su propia fábrica.
  */
 import { describe, expect, test } from "vitest";
-import type { ContadorCiclo, ModoLectura } from "@/gasto/ciclo";
+import type { ContadorCiclo, ModoContador } from "@/gasto/ciclo";
 import type { ClaseDeGasto } from "@/x/contador";
 import { ErrorX } from "@/x/errores";
 
@@ -44,7 +44,7 @@ async function montarSinRegistro(fabrica: FabricaContador, topeMicroUsd = 1_000,
     diaDeCiclo: () => dia,
   });
   const { contador } = cuenta;
-  const pedir = async (monto: number, modo: ModoLectura = "normal", clase: ClaseDeGasto = "menciones") => {
+  const pedir = async (monto: number, modo: ModoContador = "normal", clase: ClaseDeGasto = "menciones") => {
     const de = contador.para(modo);
     const reserva = await de.reservar(monto, clase);
     return { reserva, negada: de.negadaPor() };
@@ -52,7 +52,7 @@ async function montarSinRegistro(fabrica: FabricaContador, topeMicroUsd = 1_000,
   const dudoso = () => contador.dudosoDelDia(ahora);
   const poner = (texto: string) => void (ahora = fecha(texto));
   const previo = () => contador.previoDelCiclo(ahora);
-  const propia = (monto: number, modo: ModoLectura = "normal") => pedir(monto, modo, "propio");
+  const propia = (monto: number, modo: ModoContador = "normal") => pedir(monto, modo, "propio");
   const ponerTopePropio = (micro: number) => void (propio = micro);
   return { ...cuenta, pedir, propia, ponerTopePropio, dudoso, previo, poner, cambiarDia: (d: number) => void (dia = d) };
 }
@@ -179,7 +179,7 @@ function contratoDeDiasYCierres(fabrica: FabricaContador) {
 }
 
 function contratoDeGastoPrevio(fabrica: FabricaContador) {
-  test.each<ModoLectura>(["normal", "sondeo"])("sin registrar, la reserva «%s» se niega", async (modo) => {
+  test.each<ModoContador>(["normal", "sondeo"])("sin registrar, la reserva «%s» se niega", async (modo) => {
     const m = await montarSinRegistro(fabrica);
     expect(await m.pedir(1, modo)).toEqual({ reserva: null, negada: "sin_gasto_previo" });
     expect(await m.previo()).toBeNull();
@@ -342,6 +342,33 @@ function contratoDelReloj(fabrica: FabricaContador) {
   });
 }
 
+/** Comprobar un retiro se apunta siempre: un permiso vivo es peor que pasarse del tope. */
+function contratoDelRetiro(fabrica: FabricaContador): void {
+  test("con el tope y el freno llenos se apunta, y cuenta como lo demás", async () => {
+    const m = await montar(fabrica, 300, 300);
+    await cerrar("darPorGastado", (await m.pedir(300)).reserva);
+    const { reserva, negada } = await m.pedir(100, "retiro");
+    expect([reserva !== null, negada, await m.dudoso()]).toEqual([true, null, 400]);
+    await cerrar("liberar", reserva);
+    expect(await m.dudoso()).toBe(300);
+  });
+
+  test("sin gasto previo registrado también, y la lectura sigue negada", async () => {
+    const m = await montarSinRegistro(fabrica);
+    const { reserva } = await m.pedir(100, "retiro");
+    expect(reserva).not.toBeNull();
+    await cerrar("confirmar", reserva);
+    expect((await m.pedir(1)).negada).toBe("sin_gasto_previo");
+  });
+
+  test("lo confirmado al retirar descuenta del tope de la lectura", async () => {
+    const m = await montar(fabrica, 300, 1_000);
+    await cerrar("confirmar", (await m.pedir(200, "retiro")).reserva);
+    expect((await m.pedir(291)).negada).toBe("tope");
+    expect((await m.pedir(290)).negada).toBeNull();
+  });
+}
+
 export function contratoDelContador(nombre: string, fabrica: FabricaContador): void {
   describe(`contrato del contador: ${nombre}`, () => {
     contratoDeTopeYFreno(fabrica);
@@ -349,5 +376,6 @@ export function contratoDelContador(nombre: string, fabrica: FabricaContador): v
     contratoDeGastoPrevio(fabrica);
     contratoDelTopePropio(fabrica);
     contratoDelReloj(fabrica);
+    contratoDelRetiro(fabrica);
   });
 }

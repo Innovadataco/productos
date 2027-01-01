@@ -494,6 +494,15 @@ model XAutorizacion {
   permisoSobrante    Boolean   @default(false) @map("permiso_sobrante")
   revisarEnX         Boolean   @default(false) @map("revisar_en_x")
 
+  retiroRenovacionEn       DateTime? @map("retiro_renovacion_en") @db.Timestamptz(6)
+  retiroRenovacionEstado   Int?      @map("retiro_renovacion_estado") @db.SmallInt
+  retiroRenovacionError    String?   @map("retiro_renovacion_error")
+  retiroAccesoEn           DateTime? @map("retiro_acceso_en") @db.Timestamptz(6)
+  retiroAccesoEstado       Int?      @map("retiro_acceso_estado") @db.SmallInt
+  retiroAccesoError        String?   @map("retiro_acceso_error")
+  retiroComprobacionEn     DateTime? @map("retiro_comprobacion_en") @db.Timestamptz(6)
+  retiroComprobacionEstado Int?      @map("retiro_comprobacion_estado") @db.SmallInt
+
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   usuario Usuario @relation(fields: [iniciadaPor], references: [id], onDelete: Restrict, onUpdate: Restrict)
 

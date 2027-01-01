@@ -353,7 +353,14 @@ La autorización de cada cliente está en `src/conexion-x/`. El agente ya la usa
 
 **Bloqueos en la baja:** los disparadores de `cliente` corren por nombre (`cliente_baja_borra_lectura`, `cliente_baja_borra_persona`, `cliente_baja_conexion_x`): lectura, análisis y conexión. Con `vs010:conexion-x` tomado, nadie pide `vs010:lectura` ni `vs010:analisis`.
 
-**Retiro y baja:** solo cuenta como enviado lo que pudo llegar a X (un corte por tiempo sí; sin red, no). Sin un envío no se abandona, salvo que el sobre guardado no abra (no hay qué enviar). A los 7 días se cierra con «revisar en X». `retirarParaBaja` responde `nada`, `retirada`, `revisar_en_x`, `pendiente` u `ocupada`; la base rechaza la baja si queda algo abierto o por retirar sin un envío. La hora del retiro la pone la base, y los datos del permiso (versión de la llave, permisos y horas del acceso) solo cambian junto con el permiso.
+**Retiro:** X no retira un token sin `token_type_hint`. Un token cuenta como retirado solo si X escribe `revoked: true`; un 2xx ilegible o sin el campo es «no se sabe». Cada confirmación se guarda aparte (0052), con el último estado HTTP y el **nombre** del error, nunca su descripción; lo ya confirmado no se vuelve a enviar. Con las dos confirmadas, el agente pregunta a `users/me` con el acceso retirado, un solo envío por intento:
+- **401** con al menos 5 minutos de vida del acceso, contados al recibirlo: cierra.
+- **2xx:** el permiso sigue vivo. Se anulan las dos confirmaciones y el intento siguiente envía los dos.
+- **Otro código, un corte o sin red:** no se sabe; se reintenta con la espera de siempre.
+
+Si el acceso venció y X confirmó la renovación, ya no se puede comprobar: cierra a «revisar en X». Un permiso nuevo empieza sin confirmaciones. La pregunta se anota en el gasto (modo «retiro»), pero no la frenan ni los topes, ni el freno, ni un fallo del gasto. Lo que se retira al canjear o al renovar no se comprueba: queda siempre a «revisar en X». El disparador `x_autorizacion_retiro` exige estas reglas.
+
+**Baja:** solo cuenta como enviado lo que pudo llegar a X (un corte por tiempo sí; sin red, no). Sin un envío no se abandona, salvo que el sobre guardado no abra (no hay qué enviar). A los 7 días se cierra con «revisar en X». `retirarParaBaja` responde `nada`, `retirada`, `revisar_en_x`, `pendiente` u `ocupada`; la base rechaza la baja si queda algo abierto o por retirar sin un envío. La hora del retiro la pone la base, y los datos del permiso (versión de la llave, permisos y horas del acceso) solo cambian junto con el permiso.
 
 **En la base** (con `cliente_id` y seguridad por fila forzada; el ingreso no tiene nada):
 
@@ -478,6 +485,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.19 · 2027-01-01 · Desarrollo Vigía · PR 4c (E1-PR4c): el retiro de X dice la clase de token, guarda cada confirmación por separado (0052) y se comprueba con `users/me` antes de cerrar
 > v0.18 · 2026-12-31 · Desarrollo Vigía · el agente con la conexión con X (lee y renueva), orden y plazos del apagado, hallazgos de revisión en la lectura, el borrado y el texto, y sus límites
 > v0.17 · 2026-12-31 · Desarrollo Vigía · PR 4b, primera parte (E1-PR4b): tablas y almacenes de la conexión con X (0046 a 0049), renovación, retiro y baja, y sus límites
 > v0.16 · 2026-12-31 · Desarrollo Vigía · PR 5b (E1-PR5b): lectura de X (tablas y permisos, plazos, dos pausas, páginas, apartadas, avisos, borrado y baja) y sus límites

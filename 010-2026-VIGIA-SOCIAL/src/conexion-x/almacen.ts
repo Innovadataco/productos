@@ -13,6 +13,7 @@
  */
 import type { Sobre } from "@/cifrado/sobre";
 import type { Permiso } from "@/x/permisos";
+import type { Constancia } from "./constancia";
 import type { MotivoX } from "./contrato";
 import type { Cierre, DesenlaceRenovacion } from "./desenlace";
 import type { CuentaX, EstadoFila, FilaVisible } from "./tipos";
@@ -59,6 +60,8 @@ export interface FilaConPermiso {
   readonly enviosRenovacion: number;
   /** De identificación o de retiro, según el estado. */
   readonly intentos: number;
+  /** Lo que X ya contestó al retirar esta versión del permiso. */
+  readonly constancia: Constancia;
 }
 
 export type ResultadoRenovacion =
@@ -106,10 +109,12 @@ export interface AlmacenWeb {
 }
 
 /**
- * `no_enviado`: no se llegó a llamar a X y puede salir después. `no_abre`: el sobre guardado no abre, así que no hay
- * qué enviar; no cuenta como envío, pero pasado el plazo se abandona para no trabar la baja para siempre.
+ * `salio`: algo llegó a salir hacia X. `no_abre`: el sobre guardado no abre, así que no hay qué enviar; no cuenta como
+ * envío, pero pasado el plazo se abandona para no trabar la baja para siempre.
  */
-export type ResultadoDeRetiro = "hecho" | "no_confirmado" | "no_enviado" | "no_abre";
+export type ResultadoDeRetiro =
+  | { readonly clase: "intentado"; readonly salio: boolean; readonly constancia: Constancia }
+  | { readonly clase: "no_abre" };
 
 export interface AlmacenAgente {
   /** El de todo lo que entrega: la lectura exige que sus piezas sean del mismo. */
@@ -141,8 +146,9 @@ export interface AlmacenAgente {
   /** Espera a que termine una renovación en curso: así se retiran los últimos tokens. */
   tomarRetiro(turno: string): Promise<FilaConPermiso | null>;
   /**
-   * Se llama después de que X respondió o falló. `hecho` y `no_confirmado` cuentan como envío, que es lo que la
-   * baja toma por intento de verdad; si el proceso muere antes, no cuenta y se repite, que es seguro.
+   * Se llama después de que X respondió o falló. Guarda la constancia y decide: cierra solo si se comprobó, o a
+   * revisar en X si el acceso venció con la renovación confirmada (`finDeRetiro`). Lo que `salio` cuenta como envío,
+   * que es lo que la baja toma por intento de verdad; si el proceso muere antes, no cuenta y se repite, que es seguro.
    */
   /** Devuelve el corte solo si se ABANDONÓ sin que X confirmara. */
   terminarRetiro(turno: string, resultado: ResultadoDeRetiro): Promise<Corte | undefined>;

@@ -33,13 +33,14 @@ export type DesenlaceRenovacion =
       readonly revisarEnX: boolean;
     };
 
+// Lo que se retira al canjear o al renovar no se comprueba: aunque X lo confirme, hay que revisar en X.
 const cierre = (motivo: MotivoX, revisarEnX = false): Cierre => Object.freeze({ motivo, revisarEnX });
 
 export function trasCanje(error: unknown): Cierre {
   if (error instanceof ErrorXAutorizacionRechazada) return cierre("codigo_rechazado");
   if (error instanceof ErrorXConfiguracion) return cierre("configuracion");
-  if (error instanceof ErrorXPermisosIndebidos) return cierre("permisos", !error.retirados);
-  if (error instanceof ErrorXCanjeIncompleto) return cierre("canje_incompleto", !error.retirados);
+  if (error instanceof ErrorXPermisosIndebidos) return cierre("permisos", true);
+  if (error instanceof ErrorXCanjeIncompleto) return cierre("canje_incompleto", true);
   if (
     error instanceof ErrorXNoDisponible ||
     error instanceof ErrorXLimite ||
@@ -59,7 +60,7 @@ export function trasRenovar(error: unknown): DesenlaceRenovacion {
     return Object.freeze({ clase: "sin_gasto" });
   }
   if (error instanceof ErrorXAutorizacionCaducada) return cerrar("caducada");
-  if (error instanceof ErrorXPermisosIndebidos) return cerrar("permisos", !error.retirados);
-  if (error instanceof ErrorXRenovacionIncompleta) return cerrar("renovacion_incompleta", !error.retirados);
+  if (error instanceof ErrorXPermisosIndebidos) return cerrar("permisos", true);
+  if (error instanceof ErrorXRenovacionIncompleta) return cerrar("renovacion_incompleta", true);
   return Object.freeze({ clase: "incierta" });
 }

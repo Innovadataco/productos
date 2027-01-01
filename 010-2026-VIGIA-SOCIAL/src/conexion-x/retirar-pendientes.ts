@@ -1,11 +1,12 @@
-/** La única cola de retiros: toma cada fila pendiente, la retira en X y anota cómo quedó. */
-import { retirar } from "@/x/oauth";
+/** La única cola de retiros: toma cada fila pendiente, la retira en X, lo comprueba y anota cómo quedó. */
+import { retirar, type ResultadoRetiro } from "@/x/oauth";
 import type { CredencialesX } from "@/x/transporte";
 import type { FilaConPermiso, ResultadoDeRetiro } from "./almacen";
-import { abrirDeFila } from "./cifrar-permiso";
+import { abrirDeFila, type TokensX } from "./cifrar-permiso";
+import { comprobarRetiro } from "./comprobar-retiro";
 import { ajustesOAuth, avisarCorte, claseDe, exigirMismoCliente } from "./comun";
-import type { DepsAgente } from "./deps";
-import { retiroHecho } from "./transiciones";
+import { finDeRetiro, puedeComprobar, trasComprobar, trasEnviar, type Constancia } from "./constancia";
+import type { DepsRetiro } from "./deps";
 
 /** Tope por ronda: cada retiro puede tardar y los demás pasos esperan. */
 export const RETIROS_POR_RONDA = 10;
@@ -15,30 +16,71 @@ interface Retiro {
   readonly fila: FilaConPermiso;
 }
 
-async function retirarEnX(d: DepsAgente, { app, fila }: Retiro): Promise<ResultadoDeRetiro> {
+/** Lo que nunca salió no cuenta: la baja exige un intento de verdad, y manda la renovación, que dura meses. */
+const salio = (r: ResultadoRetiro): boolean => (r.renovacion ?? r.acceso)?.salio ?? false;
+
+/** Lo que X ya confirmó no se vuelve a enviar. */
+const porConfirmar = (t: TokensX, c: Constancia): Partial<TokensX> => ({
+  ...(c.renovacion.en ? {} : { renovacion: t.renovacion }),
+  ...(c.acceso.en ? {} : { acceso: t.acceso }),
+});
+
+function avisar(d: DepsRetiro, fila: FilaConPermiso, c: Constancia): void {
+  const fin = finDeRetiro(c, fila.accesoVenceEn, d.x.ahora(), d.ajustes.margenComprobacionMs);
+  if (fin === "comprobado") return;
+  // Solo estados y nombres de error: nunca la descripción de X.
+  const datos = {
+    autorizacion: fila.id,
+    renovacion: c.renovacion.estado, errorRenovacion: c.renovacion.error,
+    acceso: c.acceso.estado, errorAcceso: c.acceso.error,
+    comprobacion: c.comprobacion.estado,
+  };
+  if (fin === "sin_comprobar") {
+    d.registro.warn("X confirmó un retiro que ya no se puede comprobar: revisar en X", datos);
+  } else if (c.renovacion.en && c.acceso.en) {
+    d.registro.warn("X confirmó un retiro y falta comprobarlo", datos);
+  } else {
+    d.registro.warn("no consta que X haya retirado un permiso", datos);
+  }
+}
+
+async function enviarYComprobar(d: DepsRetiro, { app, fila }: Retiro, t: TokensX): Promise<ResultadoDeRetiro> {
+  const faltan = porConfirmar(t, fila.constancia);
+  const enviados = await retirar(app, faltan, d.x, ajustesOAuth(d.ajustesX));
+  let constancia = trasEnviar(fila.constancia, enviados, d.x.ahora());
+  const { margenComprobacionMs, esperaComprobacionMs } = d.ajustes;
+  const toca = () => puedeComprobar(constancia, fila.accesoVenceEn, d.x.ahora(), margenComprobacionMs);
+  try {
+    // X puede tardar un momento en dejar de aceptarlo.
+    if (toca() && Object.keys(faltan).length > 0) await d.x.esperar(esperaComprobacionMs);
+    if (toca()) constancia = trasComprobar(constancia, await comprobarRetiro(d, t.acceso), d.x.ahora());
+  } catch (error) {
+    // Lo que X ya confirmó se guarda igual.
+    d.registro.warn("no se pudo comprobar un retiro", { error: claseDe(error) });
+  }
+  avisar(d, fila, constancia);
+  return { clase: "intentado", salio: salio(enviados), constancia };
+}
+
+async function retirarEnX(d: DepsRetiro, r: Retiro): Promise<ResultadoDeRetiro> {
   let tokens;
   try {
-    tokens = abrirDeFila(d.cifrador, fila);
+    tokens = abrirDeFila(d.cifrador, r.fila);
   } catch (error) {
     d.registro.warn("no abre el permiso que había que retirar de X", { error: claseDe(error) });
-    return "no_abre";
+    return { clase: "no_abre" };
   }
   try {
-    const r = await retirar(app, tokens, d.x, ajustesOAuth(d.ajustesX));
-    const hecho = retiroHecho(r, fila.accesoVenceEn, d.x.ahora());
-    if (!hecho) d.registro.warn("X no confirmó un retiro", { error: "no confirmado" });
-    if (hecho) return "hecho";
-    // Lo que nunca salió no cuenta: la baja exige un intento de verdad.
-    return r.enviado ? "no_confirmado" : "no_enviado";
+    return await enviarYComprobar(d, r, tokens);
   } catch (error) {
     d.registro.warn("no se pudo retirar un permiso de X", { error: claseDe(error) });
-    return "no_enviado";
+    return { clase: "intentado", salio: false, constancia: r.fila.constancia };
   }
 }
 
 /** `senal` se mira entre filas: un envío empezado se termina. */
-export async function retirarPendientes(d: DepsAgente, senal?: AbortSignal): Promise<void> {
-  exigirMismoCliente(d.almacen, d.cifrador);
+export async function retirarPendientes(d: DepsRetiro, senal?: AbortSignal): Promise<void> {
+  exigirMismoCliente(d.almacen, d.cifrador, d.contador);
   if (!d.app) {
     d.registro.warn("faltan las llaves de la app de X: los retiros quedan pendientes");
     return;

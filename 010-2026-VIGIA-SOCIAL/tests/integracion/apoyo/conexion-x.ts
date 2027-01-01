@@ -1,4 +1,5 @@
 /** El escenario contra PostgreSQL que pide la batería de la conexión con X, con los roles reales. */
+import { constanciaDe, type FilaDeConstancia } from "@/conexion-x/constancia";
 import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
@@ -27,7 +28,7 @@ export async function sembrarConexion(arranque: PrismaClient): Promise<void> {
   }
 }
 
-type Cruda = Omit<FilaCompleta, "cuenta"> & {
+type Cruda = Omit<FilaCompleta, "cuenta" | "constancia"> & FilaDeConstancia & {
   cuentaId: string | null;
   cuentaUsuario: string | null;
   cuentaNombre: string | null;
@@ -43,10 +44,21 @@ export async function volcar(arranque: PrismaClient, clienteId: string): Promise
       renovacion_envios::int AS "renovacionEnvios", intentos, proximo_en AS "proximoEn",
       retiro_pedido_en AS "retiroPedidoEn", permiso_sobrante AS "permisoSobrante", revisar_en_x AS "revisarEnX",
       acceso_emitido_en AS "accesoEmitidoEn", renovacion_rechazos AS "renovacionRechazos",
-      turno_aplicado::text AS "turnoAplicado", retiros_enviados AS "retirosEnviados"
+      turno_aplicado::text AS "turnoAplicado", retiros_enviados AS "retirosEnviados",
+      retiro_renovacion_en AS "retiroRenovacionEn", retiro_renovacion_estado::int AS "retiroRenovacionEstado",
+      retiro_renovacion_error AS "retiroRenovacionError", retiro_acceso_en AS "retiroAccesoEn",
+      retiro_acceso_estado::int AS "retiroAccesoEstado", retiro_acceso_error AS "retiroAccesoError",
+      retiro_comprobacion_en AS "retiroComprobacionEn", retiro_comprobacion_estado::int AS "retiroComprobacionEstado"
     FROM x_autorizacion WHERE cliente_id = ${clienteId}::text::uuid ORDER BY orden`;
-  return filas.map(({ cuentaId, cuentaUsuario, cuentaNombre, ...f }) => ({
+  return filas.map(({
+    cuentaId, cuentaUsuario, cuentaNombre, retiroRenovacionEn, retiroRenovacionEstado, retiroRenovacionError,
+    retiroAccesoEn, retiroAccesoEstado, retiroAccesoError, retiroComprobacionEn, retiroComprobacionEstado, ...f
+  }) => ({
     ...f,
+    constancia: constanciaDe({
+      retiroRenovacionEn, retiroRenovacionEstado, retiroRenovacionError, retiroAccesoEn, retiroAccesoEstado,
+      retiroAccesoError, retiroComprobacionEn, retiroComprobacionEstado,
+    }),
     cuenta: cuentaId ? { id: cuentaId, usuario: cuentaUsuario!, nombre: cuentaNombre! } : null,
   }));
 }

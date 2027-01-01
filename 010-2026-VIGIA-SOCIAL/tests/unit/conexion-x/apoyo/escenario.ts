@@ -3,7 +3,8 @@
  * entera, marcar dueña) lo da la fábrica.
  */
 import { afterEach, beforeEach, expect } from "vitest";
-import type { AlmacenAgente, AlmacenWeb, Huellas, IntentoNuevo, PermisoCifrado } from "@/conexion-x/almacen";
+import type { AlmacenAgente, AlmacenWeb, Huellas, IntentoNuevo, PermisoCifrado, ResultadoDeRetiro } from "@/conexion-x/almacen";
+import { SIN_CONSTANCIA, type Constancia } from "@/conexion-x/constancia";
 import type { AlmacenBaja } from "@/conexion-x/baja";
 import type { MotivoX } from "@/conexion-x/contrato";
 import { AJUSTES_CONEXION, type AjustesConexion, type CuentaX, type EstadoFila } from "@/conexion-x/tipos";
@@ -42,6 +43,8 @@ export interface FilaCompleta {
   readonly turnoAplicado: string | null;
   /** Retiros que de verdad salieron desde que se pidió. */
   readonly retirosEnviados: number;
+  /** Lo que X contestó al retiro de cada token y a la comprobación. */
+  readonly constancia: Constancia;
 }
 
 export interface ClienteDePrueba {
@@ -92,6 +95,17 @@ export const permiso = (marca: string, accesoVenceEn = new Date(INICIO.getTime()
   accesoVenceEn,
   permisos: PERMISOS,
 });
+/** Cómo puede terminar un retiro. `hecho`: X confirmó los dos y el acceso ya no sirve. */
+export const RETIRO = Object.freeze({
+  hecho: (en: Date): ResultadoDeRetiro => {
+    const dicho = { en, estado: 200, error: null };
+    return { clase: "intentado", salio: true, constancia: { renovacion: dicho, acceso: dicho, comprobacion: { en, estado: 401 } } };
+  },
+  no_confirmado: (): ResultadoDeRetiro => ({ clase: "intentado", salio: true, constancia: SIN_CONSTANCIA }),
+  no_enviado: (): ResultadoDeRetiro => ({ clase: "intentado", salio: false, constancia: SIN_CONSTANCIA }),
+  no_abre: (): ResultadoDeRetiro => ({ clase: "no_abre" }),
+});
+export type FinDeRetiro = keyof typeof RETIRO;
 export const veinte = <T>(f: (n: number) => Promise<T>): Promise<T[]> =>
   Promise.all(Array.from({ length: 20 }, (_, n) => f(n)));
 
@@ -132,7 +146,7 @@ export interface Montado extends EscenarioDeConexion {
   conectada(n: number): Promise<string>;
 }
 
-function pasos(e: EscenarioDeConexion, wa: AlmacenWeb, ag: AlmacenAgente) {
+function pasos(e: EscenarioDeConexion, wa: AlmacenWeb, ag: AlmacenAgente, ahora: () => Date) {
   const canjeando = async (n: number) => {
     expect(await wa.guardarIntento(intento(n))).toBe("guardado");
     expect(await wa.tomarIntento(huellas(n), true)).toMatchObject({ id: uuid(n) });
@@ -140,7 +154,7 @@ function pasos(e: EscenarioDeConexion, wa: AlmacenWeb, ag: AlmacenAgente) {
   };
   const identificando = async (n: number) => {
     const id = await canjeando(n);
-    expect(await wa.guardarCanje(id, permiso(`p${n}`))).toBe(true);
+    expect(await wa.guardarCanje(id, permiso(`p${n}`, new Date(ahora().getTime() + 7_200_000)))).toBe(true);
     return id;
   };
   const porConfirmar = async (n: number, cuenta = CUENTA) => {
@@ -172,7 +186,7 @@ async function montar(fabrica: FabricaAlmacenDeConexion): Promise<Montado> {
   const avanzar = (ms: number) => void (reloj = despuesDe(ms));
   const otraWeb = () => e.web(a.id, a.usuarios[0]);
   const otroAgente = () => e.agente(a.id);
-  return { ...e, ...pasos(e, wa, ag), a, b, wa, ag, otraWeb, otroAgente, fila, despuesDe, avanzar, ahora: () => reloj };
+  return { ...e, ...pasos(e, wa, ag, () => reloj), a, b, wa, ag, otraWeb, otroAgente, fila, despuesDe, avanzar, ahora: () => reloj };
 }
 
 /** Monta un escenario limpio por prueba y, al acabar, mira que todas las filas sigan siendo coherentes. */

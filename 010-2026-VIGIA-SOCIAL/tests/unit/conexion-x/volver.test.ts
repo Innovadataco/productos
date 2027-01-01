@@ -135,7 +135,7 @@ describe("algo falla después del canje: no queda nada vivo", () => {
     const { m, retorno } = await listo({ guion: [canje, revocado, revocado] });
     expect(await volver(seCierra(m, despues), retorno())).toBe(aviso);
     expect(m.retirados()).toEqual(NUEVOS);
-    expect(await m.fila()).toMatchObject({ estado: "cerrada", permisoSobre: null, revisarEnX: false });
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", permisoSobre: null, revisarEnX: true });
   });
 
   test.each<[string, Partial<AlmacenWeb>]>([
@@ -145,7 +145,7 @@ describe("algo falla después del canje: no queda nada vivo", () => {
     const { m, retorno } = await listo({ guion: [canje, revocado, revocado] });
     expect(await volver(m.depsWeb({ ...m.wa, ...cambios }), retorno())).toBe("fallo");
     expect(m.retirados()).toEqual(NUEVOS);
-    expect(await m.fila()).toMatchObject({ estado: "cerrada", motivo: "canje_incompleto" });
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", motivo: "canje_incompleto", revisarEnX: true });
   });
 
   test("y si X no confirma el retiro, queda a revisar", async () => {

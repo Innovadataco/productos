@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
+import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
 import { retirarPendientes } from "@/conexion-x/retirar-pendientes";
-import { HORAS_2, ACCESO, montar, RENOVACION, revocado, type Montaje, type OpcionesMontaje } from "./apoyo/montaje";
+import { caido, HORAS_2, ACCESO, montar, RENOVACION, revocado, type Montaje, type OpcionesMontaje } from "./apoyo/montaje";
 
 const noRetira = { estado: 400 };
 async function pendiente(o: OpcionesMontaje = {}) {
@@ -12,9 +13,12 @@ const ronda = (m: Montaje) => retirarPendientes(m.depsAgente());
 
 describe("retirar lo pendiente", () => {
   test("retira la renovación y luego el acceso, y cierra sin sobre", async () => {
-    const m = await pendiente({ guion: [revocado, revocado] });
+    const m = await pendiente({ guion: [revocado, revocado, caido] });
     await ronda(m);
     expect(m.retirados()).toEqual([RENOVACION, ACCESO]);
+    expect(m.rutas()).toEqual(["revoke", "revoke", "me"]);
+    expect(m.simulado.peticiones[2]!.cabeceras.get("authorization")).toBe(`Bearer ${ACCESO}`);
+    expect(m.esperas).toContain(AJUSTES_CONEXION.esperaComprobacionMs);
     expect(await m.fila()).toMatchObject({ estado: "cerrada", permisoSobre: null, revisarEnX: false });
   });
 
@@ -26,18 +30,20 @@ describe("retirar lo pendiente", () => {
     expect(await m.fila()).toMatchObject({ estado: "por_retirar", intentos: 1, turnoId: null });
   });
 
-  test("con el acceso ya vencido basta con la renovación", async () => {
+  test("con el acceso ya vencido basta con la renovación, no se comprueba y queda a revisar en X", async () => {
     const m = await pendiente({ guion: [revocado, noRetira] });
     m.avanzar(HORAS_2);
     await ronda(m);
-    expect((await m.fila()).estado).toBe("cerrada");
+    expect(m.rutas()).toEqual(["revoke", "revoke"]);
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: true });
+    expect(m.lineas.join("")).toContain("revisar en X");
   });
 
   test("varias pendientes salen en la misma ronda", async () => {
-    const m = await pendiente({ guion: [noRetira, noRetira, revocado, revocado] });
+    const m = await pendiente({ guion: [noRetira, noRetira, revocado, revocado, caido] });
     await m.wa.pedirRetiro(await m.conectada(2), "pedido");
     await ronda(m);
-    expect(m.simulado.peticiones).toHaveLength(4);
+    expect(m.simulado.peticiones).toHaveLength(5);
     expect((await m.e.volcar(m.a.id)).map((f) => f.estado)).toEqual(["por_retirar", "cerrada"]);
   });
 
@@ -57,7 +63,7 @@ describe("retirar lo pendiente", () => {
   });
 
   test("si no se puede anotar, sigue y lo dice sin datos", async () => {
-    const m = await pendiente({ guion: [revocado, revocado] });
+    const m = await pendiente({ guion: [revocado, revocado, caido] });
     const roto = () => Promise.reject(new TypeError(`fila ${ACCESO}`));
     await expect(retirarPendientes(m.depsAgente({ ...m.ag, terminarRetiro: roto }))).resolves.toBeUndefined();
     expect(m.lineas.join("")).toContain("TypeError");
@@ -101,5 +107,131 @@ describe("qué cuenta como enviado", () => {
     const m = await pendiente();
     await con(m, sinRed("ETIMEDOUT"));
     expect((await m.fila()).retirosEnviados).toBe(1);
+  });
+});
+
+const vivo = { cuerpo: { data: { id: "1234567890", username: "inventada", name: "Inventada" } } };
+const rechaza = { estado: 400, cuerpo: { error: "invalid_request", error_description: "senuelo-descripcion" } };
+const MARGEN = AJUSTES_CONEXION.margenComprobacionMs;
+
+describe("cada confirmación por separado", () => {
+  test("lo ya confirmado no se vuelve a enviar; el error queda por su nombre", async () => {
+    const m = await pendiente({ guion: [revocado, rechaza, revocado, caido] });
+    await ronda(m);
+    expect(await m.fila()).toMatchObject({
+      estado: "por_retirar",
+      constancia: { renovacion: { en: m.ahora(), estado: 200 }, acceso: { en: null, estado: 400, error: "invalid_request" } },
+    });
+    expect(m.lineas.join("")).toContain("invalid_request");
+    expect(m.lineas.join("")).not.toContain("senuelo");
+    m.avanzar(60_000);
+    await ronda(m);
+    expect(m.retirados()).toEqual([RENOVACION, ACCESO, ACCESO]);
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: false });
+  });
+
+  test("con uno sin confirmar no se comprueba", async () => {
+    const m = await pendiente({ guion: [noRetira, revocado] });
+    await ronda(m);
+    expect(m.rutas()).toEqual(["revoke", "revoke"]);
+  });
+});
+
+describe("la comprobación", () => {
+  test.each([["con cuerpo", vivo], ["ilegible", { texto: "<html>" }]])(
+    "un 200 %s anula lo confirmado y el intento siguiente envía los dos",
+    async (_, paso) => {
+      const m = await pendiente({ guion: [revocado, revocado, paso, revocado, revocado, caido] });
+      await ronda(m);
+      expect(await m.fila()).toMatchObject({
+        estado: "por_retirar", constancia: { renovacion: { en: null }, acceso: { en: null }, comprobacion: { estado: 200 } },
+      });
+      m.avanzar(60_000);
+      await ronda(m);
+      expect(m.retirados()).toEqual([RENOVACION, ACCESO, RENOVACION, ACCESO]);
+      expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: false });
+    },
+  );
+
+  test.each([
+    ["un 403", { estado: 403 }], ["un 429", { estado: 429 }], ["un 503", { estado: 503 }],
+    ["un corte", { corte: "ECONNRESET" }], ["sin red", { corte: "ENOTFOUND" }],
+  ])("%s no dice nada: un solo envío, no cierra y en el intento siguiente solo se comprueba", async (_, paso) => {
+    const m = await pendiente({ guion: [revocado, revocado, paso, caido] });
+    await ronda(m);
+    expect(await m.fila()).toMatchObject({ estado: "por_retirar", constancia: { renovacion: { en: m.ahora() } } });
+    m.avanzar(60_000);
+    await ronda(m);
+    expect(m.rutas()).toEqual(["revoke", "revoke", "me", "me"]);
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: false });
+  });
+
+  test("con el acceso a punto de vencer no se pregunta: espera a que venza y queda a revisar", async () => {
+    const m = await pendiente({ guion: [revocado, revocado] });
+    m.avanzar(HORAS_2 - MARGEN + 1);
+    await ronda(m);
+    expect(await m.fila()).toMatchObject({ estado: "por_retirar" });
+    m.avanzar(MARGEN);
+    await ronda(m);
+    expect(m.rutas()).toEqual(["revoke", "revoke"]);
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: true });
+  });
+
+  test("un 401 que llega ya sin margen no prueba nada", async () => {
+    let m: Montaje | null = null;
+    const durante = (n: number) => (n === 3 ? m!.avanzar(2) : undefined);
+    m = await pendiente({ guion: [revocado, revocado, caido], durante });
+    m.avanzar(HORAS_2 - MARGEN - 1);
+    await ronda(m);
+    expect(await m.fila()).toMatchObject({ estado: "por_retirar", constancia: { comprobacion: { estado: 401 } } });
+  });
+
+  test("a los 7 días sin poder comprobar se abandona a revisar en X", async () => {
+    const m = montar({ guion: [revocado, revocado, { estado: 503 }, { estado: 503 }] });
+    const lejos = new Date(m.ahora().getTime() + 30 * 24 * 3_600_000);
+    await m.wa.pedirRetiro(await m.conectada(1, lejos), "pedido");
+    await ronda(m);
+    m.avanzar(AJUSTES_CONEXION.abandonoRetiroMs);
+    await ronda(m);
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: true });
+    expect(m.lineas.join("")).toContain("se abandonó");
+  });
+});
+
+describe("el gasto de comprobar", () => {
+  const TARIFA = 10_000;
+  test.each([
+    ["un 401 no cuesta", caido, "liberada"], ["un 200 cuesta un usuario", vivo, "confirmada"],
+    ["un corte se da por gastado", { corte: "ECONNRESET" }, "dudosa"], ["sin red no cuesta", { corte: "ENOTFOUND" }, "liberada"],
+  ])("%s", async (_, paso, estado) => {
+    const m = await pendiente({ guion: [revocado, revocado, paso] });
+    await ronda(m);
+    expect(m.gasto.apuntes).toHaveLength(1);
+    expect(m.gasto.apuntes[0]).toMatchObject({ modo: "retiro", peorCaso: TARIFA, estado });
+  });
+
+  test("el tope lleno no la frena", async () => {
+    const m = await pendiente({ guion: [revocado, revocado, caido], topeMicroUsd: 1 });
+    await ronda(m);
+    expect((await m.fila()).estado).toBe("cerrada");
+  });
+
+  test.each(["reservar", "cerrar"])("si el gasto falla al %s, se comprueba igual y se dice", async (donde) => {
+    const m = await pendiente({ guion: [revocado, revocado, caido] });
+    const roto = () => Promise.reject(new TypeError("senuelo"));
+    const reserva = { confirmar: roto, liberar: roto, darPorGastado: roto };
+    const para = () => ({ negadaPor: () => null, reservar: donde === "reservar" ? roto : async () => reserva });
+    const d = m.depsAgente();
+    await retirarPendientes({ ...d, contador: { ...d.contador, para } });
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: false });
+    expect(m.lineas.join("")).toContain("el gasto de comprobar");
+    expect(m.lineas.join("")).not.toContain("senuelo");
+  });
+
+  test("con el contador de otro cliente no se llama a X", async () => {
+    const m = await pendiente();
+    const d = m.depsAgente();
+    await expect(retirarPendientes({ ...d, contador: { ...d.contador, clienteId: m.b.id } })).rejects.toThrow(/mismo cliente/);
+    expect(m.simulado.peticiones).toEqual([]);
   });
 });

@@ -9,6 +9,7 @@ import { contratoDelAbandono, contratoDeLaBaja } from "./contrato-baja";
 import { contratoDeLaRenovacion } from "./contrato-renovacion";
 import { contratoDeLaRevision } from "./contrato-revision";
 import { contratoDeLaWeb } from "./contrato-web";
+import { contratoDeLaConstancia } from "./contrato-constancia";
 import type { FabricaAlmacenDeConexion } from "./escenario";
 
 export type { EscenarioDeConexion, FabricaAlmacenDeConexion, FilaCompleta } from "./escenario";
@@ -21,5 +22,6 @@ export function contratoDelAlmacenDeConexion(nombre: string, fabrica: FabricaAlm
     contratoDeLaRevision(fabrica);
     contratoDeLaBaja(fabrica);
     contratoDelAbandono(fabrica);
+    contratoDeLaConstancia(fabrica);
   });
 }

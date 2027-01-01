@@ -9,7 +9,7 @@ import { vaciarBase } from "./apoyo/limpieza";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 import { bloquearConexion } from "@/conexion-x/base-comun";
 import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
-import { CUENTA, huellas, intento, permiso, uuid } from "../unit/conexion-x/apoyo/escenario";
+import { CUENTA, huellas, intento, permiso, uuid, RETIRO } from "../unit/conexion-x/apoyo/escenario";
 
 const [A] = CLIENTES;
 const [PRIMERA, SEGUNDA] = A.usuarios;
@@ -87,7 +87,7 @@ describe("cada regla del disparador", () => {
     const { web, agente } = await hasta(e, "vigente");
     await web.pedirRetiro(uuid(1), "pedido");
     await agente.tomarRetiro(uuid(4));
-    await agente.terminarRetiro(uuid(4), "hecho");
+    await agente.terminarRetiro(uuid(4), RETIRO.hecho(new Date()));
     const sql = "UPDATE x_autorizacion SET intentos = intentos + 1";
     expect(await rechazo("vs010_agente", sql)).toMatch(/sin cambiar de estado/);
   });
@@ -171,6 +171,92 @@ describe("cada regla del disparador", () => {
     await (await hasta(e, "vigente")).web.pedirRetiro(uuid(1), "pedido");
     const sql = "UPDATE x_autorizacion SET estado = 'cerrada'";
     expect(await rechazo("vs010_migrador", sql)).toMatch(/ese paso/);
+  });
+
+  describe("lo que X contestó al retiro", () => {
+    const pedido = async () => void (await (await hasta(e, "vigente")).web.pedirRetiro(uuid(1), "pedido"));
+    const LAS_DOS = `retiro_renovacion_en = now(), retiro_renovacion_estado = 200,
+      retiro_acceso_en = now(), retiro_acceso_estado = 200`;
+    const NINGUNA = "retiro_renovacion_en = NULL, retiro_acceso_en = NULL";
+    const comprobada = (estado: number, hora = "now()") =>
+      `retiro_comprobacion_en = ${hora}, retiro_comprobacion_estado = ${estado}`;
+    const poner = (cambios: string) => `UPDATE x_autorizacion SET ${cambios}`;
+    /** Lo de antes lo escribe el mismo agente: el disparador no deja a otro. */
+    const trasConfirmar = (sql: string, antes = LAS_DOS) =>
+      sinDejarRastro(roles.arranque, [], async (tx) => {
+        await pasarARol(tx, "vs010_agente", { cliente: A.id, usuario: PRIMERA });
+        await tx.$executeRawUnsafe(poner(antes));
+        return intentar(tx, sql);
+      });
+
+    test.each(["vs010_app", "vs010_migrador"] as const)("%s no lo anota", async (rol) => {
+      await pedido();
+      expect(await rechazo(rol, poner(LAS_DOS))).toMatch(/solo lo anota el agente/);
+    });
+
+    test("fuera de por retirar tampoco lo anota el agente", async () => {
+      await hasta(e, "vigente");
+      expect(await rechazo("vs010_agente", poner(LAS_DOS))).toMatch(/solo lo anota el agente/);
+    });
+
+    test.each([
+      ["sin comprobación", NINGUNA],
+      ["con un 401", `${NINGUNA}, ${comprobada(401)}`],
+      ["con un 503", `${NINGUNA}, ${comprobada(503)}`],
+      ["solo una de las dos", `retiro_acceso_en = NULL, ${comprobada(200)}`],
+      ["por otra hora", "retiro_renovacion_en = now() + interval '1 hour'"],
+    ])("lo confirmado no se borra %s", async (_caso, cambios) => {
+      await pedido();
+      expect((await trasConfirmar(poner(cambios))).error).toMatch(/un retiro confirmado no se borra/);
+    });
+
+    test("un 2xx en la comprobación anula las dos", async () => {
+      await pedido();
+      expect(await trasConfirmar(poner(`${NINGUNA}, ${comprobada(200)}`))).toEqual({ filas: 1, error: "" });
+    });
+
+    test.each([
+      ["sin comprobar", ""],
+      ["con un 200", `, ${comprobada(200)}`],
+      ["con un 403", `, ${comprobada(403)}`],
+      ["comprobado antes de confirmar", `, ${comprobada(401, "now() - interval '1 minute'")}`],
+      ["comprobado sin margen", `, ${comprobada(401, "acceso_vence_en - interval '299 seconds'")}`],
+      ["sin margen y moviendo el vencimiento",
+        `, ${comprobada(401, "acceso_vence_en - interval '299 seconds'")}, acceso_vence_en = now() + interval '9 days'`],
+    ])("%s no se cierra, salvo a revisar en X", async (_caso, cambios) => {
+      await pedido();
+      const cerrar = poner(`estado = 'cerrada'${cambios}`);
+      expect((await trasConfirmar(cerrar)).error).toMatch(/se cierra a revisar en X/);
+      expect(await trasConfirmar(`${cerrar}, revisar_en_x = true`)).toEqual({ filas: 1, error: "" });
+    });
+
+    test("con una sola confirmada el 401 no basta; con las dos y margen, sí", async () => {
+      await pedido();
+      const cerrar = poner(`estado = 'cerrada', ${comprobada(401, "acceso_vence_en - interval '5 minutes'")}`);
+      const una = "retiro_renovacion_en = now(), retiro_renovacion_estado = 200";
+      expect((await trasConfirmar(cerrar, una)).error).toMatch(/se cierra a revisar en X/);
+      expect(await trasConfirmar(cerrar)).toEqual({ filas: 1, error: "" });
+    });
+
+    test("ni el migrador cierra sin comprobar y sin dejar la duda", async () => {
+      await pedido();
+      const enviado = ["UPDATE x_autorizacion SET retiros_enviados = 1"];
+      const cerrar = "UPDATE x_autorizacion SET estado = 'cerrada'";
+      expect(await rechazo("vs010_migrador", cerrar, PRIMERA, enviado)).toMatch(/se cierra a revisar en X/);
+      expect(await rechazo("vs010_migrador", `${cerrar}, revisar_en_x = true`, PRIMERA, enviado)).toBe("");
+    });
+
+    test.each([
+      ["una confirmación sin 2xx", "retiro_renovacion_en = now(), retiro_renovacion_estado = 400", /x_autorizacion_retiro_renovacion/],
+      ["una confirmación sin estado", "retiro_acceso_en = now()", /x_autorizacion_retiro_acceso/],
+      ["un error que no es un nombre", "retiro_acceso_estado = 400, retiro_acceso_error = 'Texto de X'", /x_autorizacion_retiro_acceso/],
+      ["un estado imposible", "retiro_renovacion_estado = 700", /x_autorizacion_retiro_renovacion/],
+      ["una comprobación sin hora", "retiro_comprobacion_estado = 401", /x_autorizacion_retiro_comprobacion/],
+      ["una hora infinita", "retiro_comprobacion_en = 'infinity'", /x_autorizacion_retiro_legible/],
+    ])("no entra %s", async (_caso, cambios, check) => {
+      await pedido();
+      expect(await rechazo("vs010_agente", poner(cambios))).toMatch(check);
+    });
   });
 
   test("la hora del retiro la pone la base, mande lo que mande quien pueda escribirla", async () => {
@@ -263,7 +349,7 @@ describe("la auditoría", () => {
     await agente.guardarRenovacion(uuid(3), permiso("q", new Date(Date.now() + 3_600_000)));
     await web.pedirRetiro(uuid(1), "pedido");
     await agente.tomarRetiro(uuid(4));
-    await agente.terminarRetiro(uuid(4), "hecho");
+    await agente.terminarRetiro(uuid(4), RETIRO.hecho(new Date()));
     expect((await lineas()).map((l) => [l.accion, l.actor])).toEqual([
       ["X_CONECTADA", PRIMERA],
       ["X_PERMISO_SOBRANTE", null],

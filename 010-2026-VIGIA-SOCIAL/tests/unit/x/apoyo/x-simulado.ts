@@ -29,6 +29,31 @@ function conocido(metodo: string, url: URL): boolean {
   return rutas.some((r) => r.test(url.pathname));
 }
 
+/** Como X: sin decir de qué clase es el token, no lo retira. Aceptarlo aquí escondería esa falla. */
+export function faltaLaClase(url: URL, cuerpo: URLSearchParams | null): Response | null {
+  if (!url.pathname.endsWith("/revoke")) return null;
+  if (["refresh_token", "access_token"].includes(cuerpo?.get("token_type_hint") ?? "")) return null;
+  const error = { error: "invalid_request", error_description: "Missing required parameter [token_type_hint]." };
+  return new Response(JSON.stringify(error), { status: 400 });
+}
+
+/** Un X que retira de verdad: sin la clase de token no lo hace, y el acceso retirado deja de servir. */
+export function xQueRetira(): typeof globalThis.fetch {
+  const retirados = new Set<string>();
+  return (async (entrada: string | URL | Request, opciones: RequestInit = {}) => {
+    const url = new URL(String(entrada));
+    if (url.pathname.endsWith("/revoke")) {
+      const cuerpo = new URLSearchParams(String(opciones.body));
+      const rechazo = faltaLaClase(url, cuerpo);
+      if (rechazo) return rechazo;
+      retirados.add(`Bearer ${cuerpo.get("token")}`);
+      return new Response(JSON.stringify({ revoked: true }));
+    }
+    const sirve = !retirados.has(new Headers(opciones.headers).get("authorization") ?? "");
+    return new Response("{}", { status: sirve ? 200 : 401 });
+  }) as typeof globalThis.fetch;
+}
+
 function responder(paso: Paso): Promise<Response> {
   if ("causa" in paso) return Promise.reject(new TypeError("fetch failed", { cause: paso.causa }));
   if ("cuelga" in paso) return new Promise<Response>(() => {});
@@ -63,7 +88,7 @@ export function crearXSimulado(guion: readonly Paso[]) {
       redirect: opciones.redirect,
       senal: opciones.signal ?? null,
     });
-    const respuesta = await responder(paso);
+    const respuesta = faltaLaClase(url, peticiones.at(-1)!.cuerpo) ?? (await responder(paso));
     const destino = respuesta.headers.get("location");
     if (respuesta.status < 300 || respuesta.status > 399 || destino === null) return respuesta;
     // Como el `fetch` real: «manual» entrega el 3xx, «error» falla y la omisión lo sigue con sus cabeceras.

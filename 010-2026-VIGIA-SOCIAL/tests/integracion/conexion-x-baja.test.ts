@@ -14,9 +14,11 @@ import { retirarPendientes } from "@/conexion-x/retirar-pendientes";
 import { AJUSTES_CONEXION, ESTADOS_FILA, type EstadoFila } from "@/conexion-x/tipos";
 import { conCliente, conClienteDeAgente } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
+import { crearContador } from "@/gasto/contador";
 import { Secreto } from "@/x/secreto";
 import { APP } from "../unit/conexion-x/apoyo/montaje";
-import { dependencias } from "../unit/x/apoyo/x-simulado";
+import { RETIRO } from "../unit/conexion-x/apoyo/escenario";
+import { dependencias, xQueRetira } from "../unit/x/apoyo/x-simulado";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion, sembrarFilasX } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -98,7 +100,7 @@ describe("cliente:baja con filas de X", () => {
     });
     const retirar = async () => {
       const turno = randomUUID();
-      if (await cola.tomarRetiro(turno)) await cola.terminarRetiro(turno, "no_confirmado");
+      if (await cola.tomarRetiro(turno)) await cola.terminarRetiro(turno, RETIRO.no_confirmado());
     };
     const resultado = { canjeando: "revisar_en_x", cerrada: "nada" }[estado as string] ?? "pendiente";
     expect(await retirarParaBaja({ almacen, retirar })).toBe(resultado);
@@ -106,6 +108,9 @@ describe("cliente:baja con filas de X", () => {
     expect(await filasDe(A.id)).toEqual(NADA);
   });
 });
+
+const contador = () =>
+  crearContador({ clienteId: A.id, ahora: () => new Date(), enTransaccion: (fn) => conClienteDeAgente(A.id, fn, agente) });
 
 describe("un retiro que no sale hacia X", () => {
   test("no cuenta como enviado y la baja se niega", async () => {
@@ -128,7 +133,7 @@ describe("un retiro que no sale hacia X", () => {
     }) as unknown as typeof globalThis.fetch;
     await retirarPendientes({
       almacen: cola, cifrador, app: APP, ajustes: AJUSTES_CONEXION, x: dependencias(fetch, { ahora: () => new Date() }).d,
-      nuevoId: randomUUID, registro: { warn: () => {}, error: () => {} },
+      nuevoId: randomUUID, registro: { warn: () => {}, error: () => {} }, contador: contador(),
     });
     const [n] = await arranque.$queryRawUnsafe<Array<{ enviados: number; intentos: number }>>(
       `SELECT retiros_enviados AS enviados, intentos FROM x_autorizacion WHERE id = '${fila!.id}'`,
@@ -158,13 +163,9 @@ describe("la web no traba el retiro", () => {
       clienteId: A.id, ahora: () => new Date(), ajustes: AJUSTES_CONEXION,
       enTransaccion: (fn) => conClienteDeAgente(A.id, fn, agente),
     });
-    const revocado = () => new Response(JSON.stringify({ revoked: true }), {
-      status: 200, headers: { "content-type": "application/json" },
-    });
-    const fetch = (async () => revocado()) as unknown as typeof globalThis.fetch;
     await retirarPendientes({
-      almacen: cola, cifrador, app: APP, ajustes: AJUSTES_CONEXION, x: dependencias(fetch, { ahora: () => new Date() }).d,
-      nuevoId: randomUUID, registro: { warn: () => {}, error: () => {} },
+      almacen: cola, cifrador, app: APP, ajustes: AJUSTES_CONEXION, x: dependencias(xQueRetira(), { ahora: () => new Date() }).d,
+      nuevoId: randomUUID, registro: { warn: () => {}, error: () => {} }, contador: contador(),
     });
     const [n] = await arranque.$queryRawUnsafe<Array<{ estado: string; revisar: boolean }>>(
       `SELECT estado, revisar_en_x AS revisar FROM x_autorizacion WHERE id = '${fila!.id}'`,
@@ -186,7 +187,7 @@ describe("un sobre que nunca abre", () => {
     const turno = randomUUID();
     expect(await cola.tomarRetiro(turno)).not.toBeNull();
     await expect(darDeBajaAlCliente()).rejects.toThrow(/conexión con X sin retirar/);
-    await cola.terminarRetiro(turno, "no_abre");
+    await cola.terminarRetiro(turno, RETIRO.no_abre());
     await darDeBajaAlCliente();
     expect(await filasDe(A.id)).toEqual(NADA);
   });

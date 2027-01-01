@@ -3,10 +3,11 @@ import type { Sobre } from "@/cifrado/sobre";
 import type { Transaccion } from "@/db/con-cliente";
 import type { Permiso } from "@/x/permisos";
 import type { FilaConPermiso } from "./almacen";
+import { constanciaDe, type FilaDeConstancia } from "./constancia";
 import type { MotivoX } from "./contrato";
 import type { EstadoFila } from "./tipos";
 
-export interface FilaBase {
+export interface FilaBase extends FilaDeConstancia {
   readonly id: string;
   readonly estado: EstadoFila;
   readonly motivo: MotivoX | null;
@@ -57,6 +58,10 @@ const consultarVivas = (tx: Transaccion, clienteId: string) => tx.$queryRaw<Fila
     a.renovacion_envios::int AS "renovacionEnvios", a.renovacion_rechazos AS "renovacionRechazos", a.intentos,
     a.proximo_en AS "proximoEn", a.retiro_pedido_en AS "retiroPedidoEn", a.retiros_enviados AS "retirosEnviados",
     a.permiso_sobrante AS "permisoSobrante", a.revisar_en_x AS "revisarEnX",
+    a.retiro_renovacion_en AS "retiroRenovacionEn", a.retiro_renovacion_estado::int AS "retiroRenovacionEstado",
+    a.retiro_renovacion_error AS "retiroRenovacionError", a.retiro_acceso_en AS "retiroAccesoEn",
+    a.retiro_acceso_estado::int AS "retiroAccesoEstado", a.retiro_acceso_error AS "retiroAccesoError",
+    a.retiro_comprobacion_en AS "retiroComprobacionEn", a.retiro_comprobacion_estado::int AS "retiroComprobacionEstado",
     EXISTS (SELECT 1 FROM x_cuenta AS c WHERE c.cliente_id = a.cliente_id AND c.cuenta_x_id = a.cuenta_x_id
       AND c.es_duena) AS "esDuena"
   FROM x_autorizacion AS a WHERE a.cliente_id = ${clienteId}::text::uuid AND a.estado <> 'cerrada' ORDER BY a.orden`;
@@ -78,6 +83,6 @@ export function conPermiso(f: FilaBase): FilaConPermiso {
     permisoSobre: (f.permisoSobre ?? {}) as Sobre, llaveVersion: f.llaveVersion ?? 0,
     accesoVenceEn: f.accesoVenceEn ?? new Date(0), accesoEmitidoEn: f.accesoEmitidoEn ?? new Date(0),
     permisos: f.permisos ?? [], version: f.tokenVersion, cuenta, esDuena: f.esDuena, enviosRenovacion: f.renovacionEnvios,
-    intentos: f.intentos,
+    intentos: f.intentos, constancia: constanciaDe(f),
   });
 }
