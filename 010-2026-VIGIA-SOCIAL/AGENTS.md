@@ -461,7 +461,7 @@ Migración 0054. Guarda el número de cada persona por cliente y confirma que es
 
 La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente, ninguna tabla y seis funciones: `vs010_aviso_por_atender()`, `vs010_aviso_emitir()`, `vs010_aviso_evaluar()`, `vs010_aviso_destinos()`, `vs010_aviso_despedidas()` y `vs010_aviso_despedida_cerrar()`.
 
-**Pendiente, y condición antes de guardar un número real:** borrar a las 24 h las huellas de `aviso_tope` (y lo demás vencido, incluidas las despedidas) lo hace hoy `vs010_aviso_por_atender()`, y **nadie la llama en un ciclo, porque ese ciclo aún no existe**. Una despedida vencida no se entrega aunque siga en la base.
+**Pendiente, y condición antes de guardar un número real:** borrar a las 24 h las huellas de `aviso_tope` (y lo demás vencido, incluidas las despedidas) lo hace hoy `vs010_aviso_por_atender()`, y **nadie la llama en un ciclo, porque ese ciclo aún no existe**: llega con el PR que envía (PR 3 de avisos). Hasta entonces **no se guarda ningún número real, tampoco con `aviso:cargar`**. Una despedida vencida no se entrega aunque siga en la base.
 
 **Límites:**
 - Una web comprometida puede apagar avisos o desviarlos a un teléfono que controle.
@@ -469,6 +469,7 @@ La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente
 - Quien vea en un cliente que una persona confirmó, que ya no recibe avisos y que nadie los apagó ahí, puede sospechar que lo hizo desde otra parte. No lo prueba: también se apagan por otras causas.
 - Los señuelos cuentan en los 20 códigos por cliente y día: dos personas juntas todavía pueden agotar el cupo de su cliente.
 - El tope de intentos es por solicitud; no hay tope de solicitudes que la web pueda insertar.
+- Una web comprometida que deje abierto un cambio de horario hace esperar a `vs010_aviso_evaluar()` hasta que se corta la transacción del agente, a los 5 s, y lo puede repetir. Mientras espera retiene el candado global de los topes: atrasa también los códigos y las confirmaciones de otros clientes.
 
 ## Límites conocidos
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
