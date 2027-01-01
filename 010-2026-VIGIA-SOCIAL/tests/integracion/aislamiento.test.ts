@@ -5,10 +5,11 @@
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { conCliente, conClienteDeAgente } from "@/db/con-cliente";
+import { conCliente as conClienteDeLaWeb, conClienteDeAgente } from "@/db/con-cliente";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
+import { abrirPase, conCliente } from "./apoyo/web";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 
@@ -146,11 +147,11 @@ describe("prueba 1: un cliente no alcanza las filas de otro", () => {
     expect(creada.clienteId).toBe(CLIENTE_A);
   });
 
-  test("un valor de cliente que no es uuid da error en la base, no filas", async () => {
+  test("un valor de cliente que no es uuid da error en la base, no filas (el agente, que es quien lo lee)", async () => {
     await expect(
-      app.$transaction(async (tx) => {
+      agente.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.cliente_id', ${"no-es-uuid"}::text, true)`;
-        return tx.cliente.findMany();
+        return tx.$queryRaw`SELECT vs010_cliente_actual()::text AS id`;
       }),
     ).rejects.toThrow(/invalid input syntax/);
   });
@@ -233,12 +234,15 @@ async function problemasDeReutilizacion(db: PrismaClient, envoltura: Envoltura =
     return fila!.pid;
   };
   const problemas: string[] = [];
+  // La sesión queda abierta mientras dura la revisión: un pase pegado a la conexión tiene que notarse.
+  const { pase } = await abrirPase(arranque, USUARIO_U, CLIENTE_A);
   for (const cierre of ["COMMIT", "ROLLBACK", "error de SQL"] satisfies Cierre[]) {
     let dentro = 0;
     let propias = 0;
-    await conCliente(
+    await conClienteDeLaWeb(
       CLIENTE_A,
       USUARIO_U,
+      pase,
       async (tx) => {
         dentro = await sesion(tx);
         propias = (await tx.cliente.findMany()).length;
@@ -300,11 +304,11 @@ describe("prueba 3: conexión reutilizada", () => {
     }
   });
 
-  test("mutación sin NULLIF: la conexión reutilizada da error en vez de 0 filas", async () => {
+  test("mutación sin NULLIF en el pase: la conexión reutilizada da error en vez de 0 filas", async () => {
     const [original] = await arranque.$queryRaw<Array<{ definicion: string }>>`
-      SELECT pg_get_functiondef('public.vs010_cliente_actual()'::regprocedure) AS definicion`;
+      SELECT pg_get_functiondef('public.vs010_sesion_del_pase()'::regprocedure) AS definicion`;
     const sinNullif = original!.definicion.replace(
-      /NULLIF\((pg_catalog\.current_setting\('app\.cliente_id'(?:::text)?, true\)), ''(?:::text)?\)/,
+      /NULLIF\((pg_catalog\.current_setting\('app\.sesion', true\)), ''\)/,
       "$1",
     );
     expect(sinNullif).not.toBe(original!.definicion);
@@ -312,7 +316,7 @@ describe("prueba 3: conexión reutilizada", () => {
     await arranque.$executeRawUnsafe(sinNullif);
     try {
       expect(await problemasDeReutilizacion(propia)).toContainEqual(
-        expect.stringMatching(/^COMMIT: fuera de la envoltura falla: .*invalid input syntax/s),
+        expect.stringMatching(/^COMMIT: fuera de la envoltura falla: .*VS001/s),
       );
     } finally {
       await arranque.$executeRawUnsafe(original!.definicion);

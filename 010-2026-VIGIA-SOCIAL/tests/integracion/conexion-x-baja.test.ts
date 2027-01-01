@@ -12,7 +12,7 @@ import { crearAlmacenBajaBase } from "@/conexion-x/baja-base";
 import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
 import { retirarPendientes } from "@/conexion-x/retirar-pendientes";
 import { AJUSTES_CONEXION, ESTADOS_FILA, type EstadoFila } from "@/conexion-x/tipos";
-import { conCliente, conClienteDeAgente } from "@/db/con-cliente";
+import { conClienteDeAgente } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
 import { crearContador } from "@/gasto/contador";
 import { Secreto } from "@/x/secreto";
@@ -22,6 +22,7 @@ import { dependencias, xQueRetira } from "../unit/x/apoyo/x-simulado";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion, sembrarFilasX } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
+import { abrirPase, conCliente } from "./apoyo/web";
 
 const [A, B] = CLIENTES;
 const QUIEN_EMPEZO = "persona00@ejemplo.example";
@@ -106,6 +107,35 @@ describe("cliente:baja con filas de X", () => {
     expect(await retirarParaBaja({ almacen, retirar })).toBe(resultado);
     await darDeBajaAlCliente();
     expect(await filasDe(A.id)).toEqual(NADA);
+  });
+});
+
+describe("el corte hecho por un comando", () => {
+  test("queda sin persona en la auditoría, aunque alguien deje fijadas las variables viejas o un pase", async () => {
+    await sembrar("vigente");
+    const persona = A.usuarios[0];
+    const { pase } = await abrirPase(arranque, persona, A.id);
+    // Para el migrador la variable vieja no dice quién es: sin pase, nadie.
+    const conSoloLaVieja = await conMigrador(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.usuario_id', ${persona}::text, true)`;
+      const [fila] = await tx.$queryRaw<Array<{ id: string | null }>>`SELECT vs010_usuario_actual()::text AS id`;
+      return fila!.id;
+    });
+    expect(conSoloLaVieja).toBeNull();
+    const almacen = crearAlmacenBajaBase({
+      clienteId: A.id, ahora: () => new Date(),
+      enTransaccion: (fn) => conMigrador(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.usuario_id', ${persona}::text, true)`;
+        await tx.$executeRaw`SELECT set_config('app.sesion', ${pase}::text, true)`;
+        return fn(tx);
+      }),
+    });
+    expect(await retirarParaBaja({ almacen, retirar: async () => {} })).toBe("pendiente");
+    const cortes = await arranque.$queryRawUnsafe<Array<{ accion: string; actor: string | null }>>(
+      `SELECT accion, actor_id::text AS actor FROM auditoria WHERE cliente_id = '${A.id}' AND accion LIKE 'X\\_%'`,
+    );
+    expect(cortes.length).toBeGreaterThan(0);
+    expect(cortes.filter((c) => c.actor !== null)).toEqual([]);
   });
 });
 

@@ -1,17 +1,21 @@
 /**
- * La única puerta a los datos de un cliente: abre una transacción, fija `app.cliente_id` y `app.usuario_id` SOLO para
- * ella (is_local=true) y corre la función con esa transacción. Las políticas de fila filtran por esas variables.
+ * La única puerta a los datos de un cliente: abre una transacción, fija sus variables SOLO para ella (is_local=true) y
+ * corre la función con esa transacción. Las políticas de fila filtran por `vs010_cliente_actual()` y
+ * `vs010_usuario_actual()`.
  *
- * `vs010_cliente_actual()` exige además, en cada sentencia, que el cliente y el usuario estén activos y que el usuario
- * sea miembro o administrador de IDC: si no, 0 filas. El agente no es un usuario y entra por `conClienteDeAgente`; la
- * exención la decide la base por el rol conectado, así que la app que la use no ve nada.
+ * A la web la base no le cree `app.cliente_id` ni `app.usuario_id`: usuario y cliente salen de la sesión del pase
+ * (`app.sesion`), en cada sentencia. Con un pase que ya no es de una sesión en uso, error; con un cliente que ya no le
+ * toca, 0 filas. Las dos variables viejas se siguen fijando porque `esTransaccionDe` usa una y la web nueva necesita las
+ * dos contra la base anterior, en el despliegue y en una reversa. El agente no es un usuario y entra por
+ * `conClienteDeAgente`; la exención la decide la base por el rol conectado, así que la app que la use no ve nada.
  *
- * Protege contra un olvido en el código, no contra una app comprometida.
+ * Contra una app comprometida solo acota: alcanza a quien tenga una sesión en uso (ver AGENTS.md).
  *
  * Reglas: ninguna llamada de red dentro de la función (la transacción retiene una conexión) y dentro de ella se usa
  * la transacción recibida, nunca otro cliente de Prisma.
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { ErrorMostrable } from "@/errores";
 import { exigirUuid } from "@/validacion/uuid";
 import type { RolDeBase } from "./comprobar-rol";
 import { baseDe } from "./prisma";
@@ -27,20 +31,28 @@ export const PLAZO_TRANSACCION_MS = 5 * MS_POR_SEGUNDO;
 
 type Base = Pick<PrismaClient, "$transaction">;
 
-/** La de la web: con un usuario, siempre. */
+const FORMA_DE_PASE = /^[0-9a-f]{64}$/;
+
+/** La de la web: con un usuario y el pase de su sesión, siempre. */
 export async function conCliente<T>(
   clienteId: string,
   usuarioId: string,
+  pase: string,
   fn: (tx: Transaccion) => Promise<T>,
   db?: Base,
 ): Promise<T> {
   exigirUuid(clienteId, "cliente");
   exigirUuid(usuarioId, "usuario");
+  // El mensaje no lleva el valor: el pase no va a errores ni a registros.
+  if (typeof pase !== "string" || !FORMA_DE_PASE.test(pase)) {
+    throw new ErrorMostrable("El pase de la sesión no tiene la forma esperada.");
+  }
   return enTransaccionDeCliente(
     "vs010_app",
     clienteId,
     async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.usuario_id', ${usuarioId}::text, true)`;
+      await tx.$executeRaw`SELECT set_config('app.sesion', ${pase}::text, true)`;
       return fn(tx);
     },
     db,

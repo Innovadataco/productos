@@ -6,11 +6,12 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { bajaEnTransaccion } from "@/comandos/baja";
-import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
+import { abrirPase, conCliente } from "./apoyo/web";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 
@@ -117,7 +118,7 @@ describe("entre dos transacciones, el cambio confirmado corta el acceso", () => 
   ])("(b) baja del usuario: %s deja de leer y escribir", async (_quien, usuario) => {
     expect(await comoApp(usuario)).toEqual(TODO);
     await arranque.$executeRawUnsafe(bajaDeUsuario(usuario));
-    expect(await comoApp(usuario)).toEqual([]);
+    await expect(comoApp(usuario)).rejects.toThrow(/VS001/);
   });
 
   test("(c) usuario activo pero ya sin relación con el cliente: 0 filas", async () => {
@@ -126,11 +127,12 @@ describe("entre dos transacciones, el cambio confirmado corta el acceso", () => 
     expect(await comoApp(MIEMBRO)).toEqual([]);
   });
 
-  test.each([
-    ["que no es miembro", SUELTO],
-    ["que no existe", uuidDe("1")],
-  ])("un usuario %s no alcanza nada", async (_caso, usuario) => {
-    expect(await comoApp(usuario)).toEqual([]);
+  test("un usuario que no es miembro no alcanza nada", async () => {
+    expect(await comoApp(SUELTO)).toEqual([]);
+  });
+
+  test("un usuario que no existe no tiene sesión: error", async () => {
+    await expect(comoApp(uuidDe("1"))).rejects.toThrow(/VS001/);
   });
 
   test("sin usuario fijado, la app y el migrador quedan sin cliente", async () => {
@@ -169,26 +171,35 @@ async function mutada(firma: string, trozo: string | RegExp, cambio: string): Pr
 const FUNCION_0001 = `CREATE OR REPLACE FUNCTION vs010_cliente_actual() RETURNS uuid LANGUAGE sql STABLE
   AS $$ SELECT NULLIF(pg_catalog.current_setting('app.cliente_id', true), '')::uuid $$`;
 
-/** Cambios y lectura en una sola transacción que se deshace. */
+/**
+ * Cambios y lectura en una sola transacción que se deshace. Un rechazo de la base se devuelve como texto: si saliera
+ * como error, `sinDejarRastro` lo confundiría con que no se deshizo.
+ */
 const comoAppTras = (cambios: string[], usuario = MIEMBRO) =>
   sinDejarRastro(arranque, cambios, async (tx) => {
     await pasarARol(tx, "vs010_app", { cliente: CLIENTE, usuario });
-    return alcance(usuario)(tx);
+    return alcance(usuario)(tx).catch((error: unknown) => [String(error)]);
   });
 
+const SESION_SIN_USO = [expect.stringContaining("VS001")];
+
 describe("mutaciones de vs010_cliente_actual", () => {
+  test("con la función de 0001 se sigue leyendo tras la baja del usuario, que sin ella es un error", async () => {
+    expect(await comoAppTras([bajaDeUsuario(MIEMBRO)])).toEqual(SESION_SIN_USO);
+    expect(await comoAppTras([bajaDeUsuario(MIEMBRO), FUNCION_0001])).toContain("lee llave_cliente");
+  });
+
   test.each([
     ["la baja del cliente", BAJA_DE_CLIENTE],
-    ["la baja del usuario", bajaDeUsuario(MIEMBRO)],
     ["la relación borrada", QUITAR_RELACION],
   ])("con la función de 0001 se sigue leyendo tras %s", async (_caso, cambio) => {
     expect(await comoAppTras([cambio])).toEqual([]);
     expect(await comoAppTras([cambio, FUNCION_0001])).toContain("lee llave_cliente");
   });
 
-  test("sin mirar el estado del usuario, el de baja sigue leyendo", async () => {
-    const sinEstado = await mutada("vs010_cliente_actual()", "u.estado = 'activo'", "true");
-    expect(await comoAppTras([bajaDeUsuario(MIEMBRO)])).toEqual([]);
+  test("sin mirar el estado del usuario en la sesión viva, el de baja sigue leyendo", async () => {
+    const sinEstado = await mutada("vs010_sesion_viva(bytea)", "u.estado = 'activo'", "true");
+    expect(await comoAppTras([bajaDeUsuario(MIEMBRO)])).toEqual(SESION_SIN_USO);
     expect(await comoAppTras([bajaDeUsuario(MIEMBRO), sinEstado])).toContain("lee llave_cliente");
   });
 });
@@ -203,9 +214,11 @@ function comoRolNuevo(mutaciones: string[], usuario?: string): Promise<string[]>
     `ALTER POLICY parametro_inquilino_lee ON parametro TO vs010_app, vs010_agente, ${ROL_INVENTADO}`,
   ];
   return sinDejarRastro(arranque, [...preparar, ...mutaciones], async (tx: Prisma.TransactionClient) => {
+    const pase = usuario ? (await abrirPase(tx, usuario, CLIENTE)).pase : "";
     await tx.$executeRawUnsafe(`SET LOCAL SESSION AUTHORIZATION ${ROL_INVENTADO}`);
     await tx.$executeRaw`SELECT set_config('app.cliente_id', ${CLIENTE}::text, true)`;
     await tx.$executeRaw`SELECT set_config('app.usuario_id', ${usuario ?? ""}::text, true)`;
+    await tx.$executeRaw`SELECT set_config('app.sesion', ${pase}::text, true)`;
     return visibles(tx, ["parametro"]);
   });
 }
@@ -224,24 +237,24 @@ describe("(d) un rol nuevo no está exento", () => {
 
 describe("(f) una transacción ya abierta", () => {
   /** Lee, deja que otra conexión confirme la baja del usuario y vuelve a leer en la misma transacción. */
-  const antesYDespues = (isolationLevel: Prisma.TransactionIsolationLevel) =>
-    app.$transaction(
+  const antesYDespues = async (isolationLevel: Prisma.TransactionIsolationLevel) => {
+    const { pase } = await abrirPase(arranque, MIEMBRO, CLIENTE);
+    return app.$transaction(
       async (tx) => {
-        await tx.$executeRaw`SELECT set_config('app.cliente_id', ${CLIENTE}::text, true)`;
-        await tx.$executeRaw`SELECT set_config('app.usuario_id', ${MIEMBRO}::text, true)`;
+        await tx.$executeRaw`SELECT set_config('app.sesion', ${pase}::text, true)`;
         const antes = await visibles(tx, ["llave_cliente"]);
         await arranque.$executeRawUnsafe(bajaDeUsuario(MIEMBRO));
         return [antes, await visibles(tx, ["llave_cliente"])];
       },
       { isolationLevel },
     );
+  };
 
-  test("en READ COMMITTED la sentencia siguiente ya no ve nada", async () => {
-    expect(await antesYDespues("ReadCommitted")).toEqual([["llave_cliente"], []]);
+  test("en READ COMMITTED la sentencia siguiente es un error, no un vacío", async () => {
+    await expect(antesYDespues("ReadCommitted")).rejects.toThrow(/VS001/);
   });
 
-  test("en REPEATABLE READ sigue viendo hasta terminar, y la siguiente transacción no", async () => {
-    expect(await antesYDespues("RepeatableRead")).toEqual([["llave_cliente"], ["llave_cliente"]]);
-    expect(await conCliente(CLIENTE, MIEMBRO, (tx) => visibles(tx), app)).toEqual([]);
+  test("en REPEATABLE READ el pase se rechaza: no hay ventana en la que siga viendo", async () => {
+    await expect(antesYDespues("RepeatableRead")).rejects.toThrow(/solo se valida en READ COMMITTED/);
   });
 });

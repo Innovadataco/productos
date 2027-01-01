@@ -51,7 +51,7 @@ const RENUEVAN_LA_SESION: Readonly<Record<string, readonly string[] | null>> = {
   "src/acceso/sesion": null,
   "src/conexion-x/servidor": null,
 };
-/** Los únicos que escriben `set_config`, `app.cliente_id` o `SET app.…`: la envoltura. */
+/** Los únicos que escriben `set_config`, `app.cliente_id`, `app.sesion` o `SET app.…`: la envoltura. */
 export const AUTORIZADOS_A_FIJAR_VARIABLES: readonly string[] = ["src/db/con-cliente.ts"];
 /** Lo de esta carpeta solo lo importa ella misma: así la web no usa una envoltura del agente. */
 export const CARPETA_DEL_AGENTE = "src/agente/";
@@ -97,7 +97,7 @@ const NOMBRES_RESERVADOS = [
   { modulo: SESION, nombre: "mirarSesion", autorizados: AUTORIZADOS_DE_MIRAR_SESION },
 ];
 const EXTENSION = /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
-const VARIABLES_DE_LA_BASE = [/set_config/i, /app\.cliente_id/i, /\bSET\s+(?:(?:LOCAL|SESSION)\s+)?"?app"?\s*\./i];
+const VARIABLES_DE_LA_BASE = [/set_config/i, /app\.cliente_id/i, /app\.sesion/i, /\bSET\s+(?:(?:LOCAL|SESSION)\s+)?"?app"?\s*\./i];
 
 /** Lo que no se reexporta ni se vuelve a sacar: las puertas a los datos, mirar la sesión y el cliente de Prisma. */
 const NO_SE_VUELVE_A_SACAR: readonly string[] = [

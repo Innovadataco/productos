@@ -132,6 +132,25 @@ describe("la web", () => {
     expect(r.error).toMatch(/permission denied/);
   });
 
+  test.each(["texto_sobre", "llave_version", "x_id", "tipo", "conversacion_x_id", "responde_a_x_id", "*"])(
+    "no lee la columna %s de una publicación",
+    async (columna) => {
+      const r = await como("vs010_app", (tx) => intentar(tx, `SELECT ${columna} FROM publicacion`));
+      expect(r.error).toMatch(/permission denied/);
+    },
+  );
+
+  test("de una publicación lee lo que usa «Ahora»", async () => {
+    const r = await como("vs010_app", (tx) =>
+      intentar(tx, "SELECT id, cliente_id, origen, autor_x_id, creada_en, leida_en, vence_en FROM publicacion"));
+    expect(r.error).toBe("");
+  });
+
+  test("el agente sigue leyendo la publicación entera", async () => {
+    const r = await como("vs010_agente", (tx) => intentar(tx, "SELECT * FROM publicacion"));
+    expect(r.error).toBe("");
+  });
+
   test("lo vencido deja de verse aunque nadie lo haya borrado, con sus cifras", async () => {
     const vistas = await como("vs010_app", async (tx) => [
       await contar(tx, "publicacion"),

@@ -15,6 +15,7 @@ import {
   rolesQueSaltanRls,
 } from "./apoyo/revisiones";
 import { sinDejarRastro } from "./apoyo/transacciones";
+import { abrirPase } from "./apoyo/web";
 
 const CLIENTES = ["a", "b"].map((letra) => [8, 4, 4, 4, 12].map((largo) => letra.repeat(largo)).join("-"));
 const [PRIMERO] = CLIENTES as [string, string];
@@ -131,9 +132,9 @@ describe("la seguridad por fila en cliente", () => {
   });
 
   test("vs010_app con un cliente fijado ve solo ese, y después ninguno", async () => {
+    const { pase } = await abrirPase(arranque, MIEMBRO, PRIMERO);
     const vistos = await app.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT set_config('app.cliente_id', ${PRIMERO}::text, true)`;
-      await tx.$queryRaw`SELECT set_config('app.usuario_id', ${MIEMBRO}::text, true)`;
+      await tx.$queryRaw`SELECT set_config('app.sesion', ${pase}::text, true)`;
       return tx.cliente.findMany();
     });
     expect(vistos.map((c) => c.id)).toEqual([PRIMERO]);

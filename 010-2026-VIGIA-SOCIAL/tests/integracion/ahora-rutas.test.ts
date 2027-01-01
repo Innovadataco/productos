@@ -20,7 +20,7 @@ let arranque: PrismaClient;
 let migrador: PrismaClient;
 let app: PrismaClient;
 let cookie: string;
-vi.mock("@/db/prisma", () => ({ baseDe: async () => app }));
+vi.mock("@/db/prisma", async (original) => ({ ...(await original<object>()), baseDe: async () => app }));
 
 beforeAll(() => {
   arranque = conectar("ARRANQUE");

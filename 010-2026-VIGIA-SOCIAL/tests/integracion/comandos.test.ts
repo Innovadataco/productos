@@ -11,12 +11,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { abrirLlaveCliente, cifrarDato, descifrarDato } from "@/cifrado/llave-cliente";
 import { altaEnTransaccion, type DatosDeAlta } from "@/comandos/alta";
 import { bajaEnTransaccion } from "@/comandos/baja";
-import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
 import { conectar, urlDe } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
 import { problemasDeSeparacion, type Cifrado } from "./apoyo/separacion";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
+import { conCliente } from "./apoyo/web";
 
 const RAIZ = fileURLToPath(new URL("../..", import.meta.url));
 const MAESTRA = randomBytes(32);

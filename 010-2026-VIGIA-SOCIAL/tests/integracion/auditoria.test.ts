@@ -5,13 +5,14 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { bajaEnTransaccion } from "@/comandos/baja";
-import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
 import { conectar } from "./apoyo/conexiones";
 import { problemasDeInmutabilidad } from "./apoyo/inmutabilidad";
 import { vaciarBase } from "./apoyo/limpieza";
 import { fijar, huellaAlAzar, sembrarSesion, validar } from "./apoyo/sesiones";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
+import { conCliente } from "./apoyo/web";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 

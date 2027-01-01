@@ -36,7 +36,7 @@ GRANT SELECT ON TABLE auditoria TO vs010_app;
 -- Sesiones: nadie toca `sesion` ni `auditoria_cuenta`; todo pasa por funciones. Ningún rol de servicio abre una
 -- sesión con solo decir quién es: el ingreso presenta un enlace vivo o una llave viva. La app, con la huella que le
 -- presentan, valida (o mira, sin renovar), lista los clientes, elige y cierra. `vs010_sesion_abrir`, `vs010_sesion_viva`,
--- `vs010_sesion_tomar`, `vs010_reto_gastar` y `vs010_cliente_admitido` son internas. `vs010_enlace_crear` y
+-- `vs010_sesion_tomar`, `vs010_sesion_del_pase`, `vs010_reto_gastar` y `vs010_cliente_admitido` son internas. `vs010_enlace_crear` y
 -- `vs010_llaves_revocar` son del migrador (los comandos).
 GRANT EXECUTE ON FUNCTION vs010_sesion_validar(bytea) TO vs010_app;
 GRANT EXECUTE ON FUNCTION vs010_sesion_mirar(bytea) TO vs010_app;
@@ -87,10 +87,12 @@ GRANT UPDATE (estado, costo_micro, cerrada_en) ON TABLE gasto_reserva TO vs010_a
 GRANT INSERT ON TABLE x_estado TO vs010_agente;
 GRANT UPDATE (fallas, hasta, motivo, freno_dia, freno_sondeos, freno_proximo) ON TABLE x_estado TO vs010_agente;
 
--- Lectura de X. El agente no cambia publicaciones ni huellas: UPDATE (cliente_id) solo permite el FOR UPDATE SKIP
+-- Lectura de X. De `publicacion` la web solo lee estas columnas: ni el texto cifrado, ni el id de X, ni el hilo. El agente no cambia publicaciones ni huellas: UPDATE (cliente_id) solo permite el FOR UPDATE SKIP
 -- LOCKED del borrado por lotes (la política lleva CHECK false). La web no ve el turno, el cursor, la marca ni los ids ajenos de la lectura, los ids de terceros
 -- ni las huellas.
-GRANT SELECT ON TABLE publicacion, publicacion_cifras, cuenta_seguidores TO vs010_app, vs010_agente;
+GRANT SELECT (id, cliente_id, origen, autor_x_id, creada_en, leida_en, vence_en) ON TABLE publicacion TO vs010_app;
+GRANT SELECT ON TABLE publicacion TO vs010_agente;
+GRANT SELECT ON TABLE publicacion_cifras, cuenta_seguidores TO vs010_app, vs010_agente;
 GRANT SELECT ON TABLE publicacion_tercero, publicacion_huella, lectura_cliente, lectura_fuente TO vs010_agente;
 GRANT SELECT (cliente_id, relectura_hora_hasta, relectura_hora_no_antes_de, hora_dia, hora_acierto_en,
   hora_sin_acierto_desde, relectura_dia, dia_acierto_en, dia_sin_acierto_desde, seguidores_dia, seguidores_acierto_en,

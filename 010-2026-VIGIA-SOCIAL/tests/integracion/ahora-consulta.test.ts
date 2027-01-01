@@ -6,13 +6,14 @@ import { leerAhora } from "@/ahora/leer-ahora";
 import { responderSugerida } from "@/ahora/responder";
 import type { Resumen } from "@/ahora/resumen";
 import { cuentaConectada } from "@/conexion-x/cuenta-conectada";
-import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { AGUA, PUENTE } from "../unit/ahora/apoyo";
 import { resumenDe, type Mencion } from "../unit/ahora/apoyo-menciones";
 import { AHORA, conectarX, dejarListo, ENTORNO, hace, ponerFuente, ponerJson, ponerRecorrido, sembrarCortada, sembrarMencion } from "./apoyo/ahora";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
+import { conCliente } from "./apoyo/web";
 
 let arranque: PrismaClient;
 let app: PrismaClient;

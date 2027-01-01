@@ -5,12 +5,12 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { conCliente } from "@/db/con-cliente";
 import { entrar, entradaCon, sembrarLlave } from "./apoyo/acceso";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
 import { fijar, huellaAlAzar } from "./apoyo/sesiones";
 import { intentar } from "./apoyo/transacciones";
+import { conCliente } from "./apoyo/web";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 const CLIENTE = uuidDe("c");

@@ -15,7 +15,7 @@ import { generarLlaveCliente } from "@/cifrado/llave-cliente";
 import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { crearAlmacenWebBase } from "@/conexion-x/almacen-web-base";
 import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
-import { conCliente, conClienteDeAgente } from "@/db/con-cliente";
+import { conClienteDeAgente } from "@/db/con-cliente";
 import { elegirCliente, sigueEnLaSesion } from "@/db/sesion";
 import { nuevoTokenConHuella } from "@/sesion/token";
 import { COOKIE_DE_SESION, ORIGEN, ponerEntorno } from "../apoyo/recorrido-de-acceso";
@@ -25,6 +25,7 @@ import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion, volcar } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
 import { sembrarSesion } from "./apoyo/sesiones";
+import { conCliente } from "./apoyo/web";
 
 const [A, B] = CLIENTES;
 const [YO, OTRO] = A.usuarios;
@@ -35,7 +36,7 @@ let arranque: PrismaClient;
 let migrador: PrismaClient;
 let app: PrismaClient;
 let agente: PrismaClient;
-vi.mock("@/db/prisma", () => ({ baseDe: async () => app }));
+vi.mock("@/db/prisma", async (original) => ({ ...(await original<object>()), baseDe: async () => app }));
 
 let peticiones: string[];
 let durante: null | (() => Promise<unknown>);

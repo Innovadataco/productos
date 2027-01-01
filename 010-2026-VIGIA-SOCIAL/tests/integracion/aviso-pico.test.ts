@@ -6,12 +6,13 @@ import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { anotarNivel, purgarCola, type NivelAnotado } from "@/avisos/pico";
 import { bajaEnTransaccion } from "@/comandos/baja";
-import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { hayQuienEspera } from "./apoyo/analisis";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
+import { conCliente } from "./apoyo/web";
 
 let arranque: PrismaClient;
 let agente: PrismaClient;
