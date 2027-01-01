@@ -647,19 +647,19 @@ Con la 0056 el orden es el de «Llaves por cliente»: primero la copia de los co
 
 Con la 0058: **web y agente detenidos** (rehace la lista de acciones de `auditoria` y cambia tablas que usa la web), migrar, aplicar `prisma/privilegios.sql` y después el código. El código nuevo sin la 0058 no purga ni marca despedidas; con la 0058 y el agente viejo, nadie purga.
 
-**Con la 0059**, este orden, sin detener la web. Vale para la 0059 sola: si se despliega junto con la 0058, manda el de la 0058, con web y agente detenidos.
+**Con la 0059**, este orden, sin detener la web. Vale para la 0059 sola: si se despliega junto con la 0058 o la 0060, manda el de ellas, con web y agente detenidos.
 1. **Primero la web nueva**, que ya manda el pase y la base anterior lo ignora. Al revés, la web anterior no vería nada.
 2. Migrar. Crear el índice frena las escrituras en `sesion` (entrar, renovar, elegir cliente) mientras dura la migración; lleva tope de espera de 3 s. Si vence, la migración queda marcada como fallida: igual que con la 0011, se marca con `prisma migrate resolve --rolled-back 0059_cliente_activo_por_sesion` (con `DATABASE_URL` de `vs010_migrador`) y se vuelve a migrar.
 3. Aplicar `prisma/privilegios.sql`. Hasta entonces la web conserva la lectura entera de `publicacion`.
 
 **Reversa de la 0059**, este orden; al revés, la web anterior no ve nada:
 1. Una migración nueva que restaure `vs010_cliente_actual()` (el cuerpo de la 0010) y `vs010_usuario_actual()` (el de la 0002, sin `SECURITY DEFINER` ni `search_path` propio) y quite el índice `sesion_pase_key` y la función `vs010_sesion_del_pase()`. Quitar el índice frena también las lecturas de `sesion`: lleva el mismo tope de espera de 3 s de la 0059.
-2. El `prisma/privilegios.sql` del commit justo anterior a la 0059, que ya trae la 0058. **No el de la última versión desplegada:** si es de antes de la 0058, deja al agente sin permiso para purgar avisos ni marcar despedidas.
+2. El `prisma/privilegios.sql` del commit justo anterior a la 0059, que ya trae la 0058. **No el de la última versión desplegada:** si es de antes de la 0058, deja al agente sin permiso para purgar avisos ni marcar despedidas. Con la 0060 puesta tampoco sirve ese: le quita las funciones de «enviar». Se aplica el vigente, devolviéndole a la web el `SELECT` de toda `publicacion`.
 3. La web de ese mismo commit.
 
 **El servidor de base de datos no debe anotar parámetros** (`log_parameter_max_length = 0` y `log_parameter_max_length_on_error = 0`, y sin `log_statement` que los incluya): el pase viaja como parámetro y en un registro se leería tal cual; y la huella, además de dar el pase, sirve con la clave de `vs010_app` para listar los clientes de esa sesión, cambiar de cliente y cerrarla.
 
-Con la 0060: agente detenido, migrar, aplicar `prisma/privilegios.sql` y después el código. Sin `VIGIA_AVISO_CANAL`, «enviar» y «confirmar» quedan apagados, lo dicen en el registro y los demás ciclos corren.
+Con la 0060: **web y agente detenidos** (cambia los disparadores de la conexión con X y de los códigos, donde escribe la web), migrar, aplicar `prisma/privilegios.sql` y después el código. Sin `VIGIA_AVISO_CANAL`, «enviar» y «confirmar» quedan apagados, lo dicen en el registro y los demás ciclos corren.
 
 ## Límites conocidos
 **Qué deja de poder hacer la web con el pase (0059) y qué no:**
@@ -783,11 +783,8 @@ Con la 0060: agente detenido, migrar, aplicar `prisma/privilegios.sql` y despué
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
-<<<<<<< HEAD
+> v0.29 · 2027-01-01 · Desarrollo Vigía · PR 3b de avisos (0060): ciclos «enviar» y «confirmar» con un canal simulado, topes por cliente y de todos, y la razón de lo que no sale
 > v0.28 · 2027-01-01 · Desarrollo Vigía · el cliente activo lo valida la base (0059): la web presenta un pase de su sesión y no lee el texto guardado de las publicaciones
-=======
-> v0.28 · 2027-01-01 · Desarrollo Vigía · PR 3b de avisos (0060): ciclos «enviar» y «confirmar» con un canal simulado, topes por cliente y de todos, y la razón de lo que no sale
->>>>>>> 40148a9c6 (docs(vigia): avisos 3b en AGENTS.md: enviar, confirmar, topes, límites y despliegue)
 > v0.27 · 2027-01-01 · Desarrollo Vigía · PR 3a de avisos (0058): nadie espera y todo se borra; candado de topes en una fila, purga propia desde «borrar», despedida que no abre, horario de 4 h como mínimo y número sin aceptar por 30 días
 > v0.26 · 2027-01-01 · Desarrollo Vigía · la configuración no puede callar las alertas (0057): la web no escribe parámetros, la base valida cada valor, uno dañado no detiene nada y se dice en «Ahora» y en el registro
 > v0.25 · 2027-01-01 · Desarrollo Vigía · clave maestra comprobada (0056): comando `clave:comprobar`, vigilante del agente, línea para el vigía externo y avisos que esperan sin perder nada

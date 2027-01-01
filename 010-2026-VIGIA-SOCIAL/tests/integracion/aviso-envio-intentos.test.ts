@@ -1,9 +1,13 @@
-/** Cinco intentos sin revisar por persona y cliente, también con dos altas a la vez sobre dos solicitudes. */
+/**
+ * Cinco intentos sin revisar por persona y cliente, también con dos altas a la vez sobre dos solicitudes. La persona sale
+ * de la sesión, no de lo que diga la web.
+ */
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import {
-  A, comoPersona, conectarRoles, contar, cruzar, DOBLE, DOBLE_EN_A, forzar, HUELLA, pedir, type Roles, sembrarAvisos,
+  A, comoPersona, conectarRoles, contar, cruzar, DOBLE, DOBLE_EN_A, forzar, HUELLA, OTRA, pedir, type Roles, sembrarAvisos,
   soltarRoles, uuid, vaciarAvisos,
 } from "./apoyo/avisos";
+import { abrirPase } from "./apoyo/web";
 
 let roles: Roles;
 
@@ -20,11 +24,32 @@ const alta = (solicitud: string, n: number) =>
 
 test.each(["RepeatableRead", "Serializable"] as const)("en %s no se escribe: no vería los anteriores", async (nivel) => {
   const solicitud = await pedir(roles, DOBLE_EN_A, 12);
+  const { pase } = await abrirPase(roles.arranque, DOBLE, A.id);
   await expect(roles.app.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.cliente_id', ${A.id}::text, true),
-      set_config('app.usuario_id', ${DOBLE}::text, true)`;
+    await tx.$executeRaw`SELECT set_config('app.sesion', ${pase}::text, true)`;
     await tx.$executeRawUnsafe(alta(solicitud, 10));
-  }, { isolationLevel: nivel })).rejects.toThrow(/READ COMMITTED/);
+    // El mensaje entero: en otro nivel el pase también se niega, con otro parecido.
+  }, { isolationLevel: nivel })).rejects.toThrow(/un código solo se escribe en READ COMMITTED/);
+  expect(await contar(roles.arranque, "aviso_intento")).toBe(0);
+});
+
+test("con la sesión de una persona no se escribe ni se toma el turno de otra, diga lo que diga la web", async () => {
+  const solicitud = await pedir(roles, DOBLE_EN_A, 12);
+  const { pase } = await abrirPase(roles.arranque, OTRA, A.id);
+  let rechazo = "";
+  const espero = await cruzar(
+    (sostener) => roles.arranque.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM usuario WHERE id = ${DOBLE}::uuid FOR UPDATE`;
+      await sostener();
+    }),
+    () => roles.app.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.cliente_id', ${A.id}::text, true),
+        set_config('app.usuario_id', ${DOBLE}::text, true), set_config('app.sesion', ${pase}::text, true)`;
+      await tx.$executeRawUnsafe(alta(solicitud, 10));
+    }).catch((e) => (rechazo = String(e))),
+  );
+  expect(espero).toBe(false);
+  expect(rechazo).toMatch(/row-level security/);
   expect(await contar(roles.arranque, "aviso_intento")).toBe(0);
 });
 
