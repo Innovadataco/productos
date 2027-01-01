@@ -29,7 +29,7 @@ export interface VigilanteDeClave {
 }
 
 /** Una base que no contesta no puede colgar el arranque ni el ciclo. */
-const PLAZO_DE_MIRADA_MS = 10_000;
+export const PLAZO_DE_MIRADA_MS = 10_000;
 const ENTRE_LINEAS_MS = 3_600_000;
 
 /** Nulo: comprobada. */

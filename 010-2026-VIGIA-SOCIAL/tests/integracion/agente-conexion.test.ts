@@ -7,6 +7,7 @@ import type { PrismaClient } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { correrAgente } from "@/agente/arrancar";
 import { relojReal, type Reloj } from "@/agente/reloj";
+import { PLAZO_DE_MIRADA_MS } from "@/agente/vigilante-de-clave";
 import { clientesActivos, comprobacionesDeClave } from "@/db/con-cliente";
 import type { Proveedor } from "@/ia/contrato";
 import { crearRegistro } from "@/registro/log";
@@ -29,8 +30,14 @@ const ENTORNO = {
   ...ENTORNO_DE_LLAVES, VIGIA_IA_URL: "http://localhost:11435", VIGIA_CICLO_X_DIA: "1",
 };
 const CON_APP = { ...ENTORNO, VIGIA_X_ID_CLIENTE: "app-inventada", VIGIA_X_SECRETO_CLIENTE: "secreto-inventado" };
-/** Las esperas, cien veces más cortas; la hora, la de verdad. */
-const RELOJ: Reloj = { ahora: () => new Date(), esperar: (ms, senal) => relojReal.esperar(ms / 100, senal) };
+/**
+ * Las esperas, cien veces más cortas; la hora, la de verdad. El plazo que el vigilante de la clave le da a la base queda
+ * entero: no es una espera, y en una décima de segundo la primera consulta puede no llegar.
+ */
+const RELOJ: Reloj = {
+  ahora: () => new Date(),
+  esperar: (ms, senal) => relojReal.esperar(ms === PLAZO_DE_MIRADA_MS ? ms : ms / 100, senal),
+};
 
 let arranque: PrismaClient;
 let agente: PrismaClient;
