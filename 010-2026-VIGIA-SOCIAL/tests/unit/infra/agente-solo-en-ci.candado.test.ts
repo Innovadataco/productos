@@ -46,13 +46,22 @@ function llamaAlApoyoAlCargar(archivo: ts.SourceFile): boolean {
     ts.isCallExpression(primera.expression) && primera.expression.expression.getText() === APOYO;
 }
 
-/** Nulo: cumple. Un apoyo no enciende nada: quien lo use no se reconocería. */
-function falta(ruta: string, codigo: string): string | null {
-  const archivo = analizar(codigo);
-  if (!enciende(archivo)) return null;
-  if (!ruta.endsWith(".test.ts")) return "un apoyo no puede encender el agente";
-  return llamaAlApoyoAlCargar(archivo) ? null : "enciende el agente sin llamar al apoyo al cargar";
+interface Revision {
+  readonly enciende: boolean;
+  /** Nulo: cumple. */
+  readonly falta: string | null;
 }
+
+/** Analiza el archivo una sola vez. Un apoyo no enciende nada: quien lo use no se reconocería. */
+function revisar(ruta: string, codigo: string): Revision {
+  const archivo = analizar(codigo);
+  if (!enciende(archivo)) return { enciende: false, falta: null };
+  if (!ruta.endsWith(".test.ts")) return { enciende: true, falta: "un apoyo no puede encender el agente" };
+  const falta = llamaAlApoyoAlCargar(archivo) ? null : "enciende el agente sin llamar al apoyo al cargar";
+  return { enciende: true, falta };
+}
+
+const falta = (ruta: string, codigo: string) => revisar(ruta, codigo).falta;
 
 describe("el apoyo", () => {
   test.each([
@@ -100,16 +109,15 @@ describe("el recorrido reconoce lo que no cumple", () => {
   });
 });
 
+/** Recorre toda la carpeta: en una máquina lenta del CI puede pasar de los 5 s de omisión. */
+const LIMITE_DEL_RECORRIDO_MS = 30_000;
+
 test("toda prueba de integración que enciende el agente llama al apoyo al cargar", () => {
-  const archivos = readdirSync(CARPETA, { recursive: true, encoding: "utf8" })
+  const revisados = readdirSync(CARPETA, { recursive: true, encoding: "utf8" })
     .filter((ruta) => ruta.endsWith(".ts"))
-    .map((ruta) => ({ ruta, codigo: readFileSync(join(CARPETA, ruta), "utf8") }));
-  const encienden = archivos.filter(({ codigo }) => enciende(analizar(codigo)));
+    .map((ruta) => ({ ruta, ...revisar(ruta, readFileSync(join(CARPETA, ruta), "utf8")) }));
+
   // Sin ninguno, el recorrido no estaría mirando nada.
-  expect(encienden.length).toBeGreaterThan(0);
-  const mal = archivos.flatMap(({ ruta, codigo }) => {
-    const motivo = falta(ruta, codigo);
-    return motivo ? [`${ruta}: ${motivo}`] : [];
-  });
-  expect(mal).toEqual([]);
-});
+  expect(revisados.filter((r) => r.enciende).length).toBeGreaterThan(0);
+  expect(revisados.filter((r) => r.falta).map((r) => `${r.ruta}: ${r.falta}`)).toEqual([]);
+}, LIMITE_DEL_RECORRIDO_MS);
