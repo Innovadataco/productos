@@ -30,9 +30,11 @@ describe("la base y el catálogo", () => {
 
 describe("la web no escribe parámetros", () => {
   test("los privilegios no le conceden insertar ni la función del autor", () => {
-    expect(privilegios).not.toMatch(/GRANT INSERT[^;]*ON TABLE parametro\b[^;]*;/);
     expect(privilegios).not.toContain("vs010_autor_habilitado");
-    expect(privilegios).toMatch(/GRANT SELECT ON TABLE parametro TO vs010_app, vs010_agente;/);
+    expect(privilegios.match(/GRANT [^;]*\bparametro\b[^;]*;/g)).toEqual([
+      "GRANT SELECT (id, cliente_id, clave, valor, version) ON TABLE parametro TO vs010_app;",
+      "GRANT SELECT ON TABLE parametro TO vs010_agente;",
+    ]);
   });
 
   test("la migración quita las tres políticas de alta, el permiso y la función", () => {
