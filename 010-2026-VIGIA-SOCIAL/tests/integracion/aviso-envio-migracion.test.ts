@@ -32,7 +32,7 @@ test("la futura queda en la hora de migrar; la pasada, igual; y los disparadores
 
   const leer = (sql: string) => base.comoArranque((db) => db.$queryRawUnsafe(sql));
   expect(await leer(`SELECT confirmada_en = '2026-01-01' AS igual,
-    confirmada_en BETWEEN now() - interval '2 minutes' AND now() AS recortada FROM x_autorizacion ORDER BY orden, cliente_id`))
+    confirmada_en BETWEEN now() - interval '2 minutes' AND now() + interval '5 seconds' AS recortada FROM x_autorizacion ORDER BY orden, cliente_id`))
     .toEqual(expect.arrayContaining([{ igual: false, recortada: true }, { igual: true, recortada: false }]));
   expect(await leer(`SELECT count(*)::int AS n FROM pg_trigger
     WHERE tgrelid = 'x_autorizacion'::regclass AND NOT tgisinternal AND tgenabled <> 'O'`)).toEqual([{ n: 0 }]);

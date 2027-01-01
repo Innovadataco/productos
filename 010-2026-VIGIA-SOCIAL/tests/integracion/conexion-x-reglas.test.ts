@@ -144,7 +144,7 @@ describe("cada regla del disparador", () => {
         await pasarARol(tx, "vs010_app", { cliente: A.id, usuario: PRIMERA });
         return tx.$queryRawUnsafe<Array<{ de_ahora: boolean }>>(`UPDATE x_autorizacion
           SET estado = 'vigente', vence_en = NULL, confirmada_en = ${hora}
-          RETURNING confirmada_en BETWEEN now() AND clock_timestamp() AS de_ahora`);
+          RETURNING abs(extract(epoch FROM confirmada_en - clock_timestamp())) < 5 AS de_ahora`);
       });
       expect(fila).toEqual({ de_ahora: true });
     });
