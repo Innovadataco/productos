@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { comprobarRol, RolInesperado, type RolDeBase } from "@/db/comprobar-rol";
+import { HUELLA } from "./apoyo/avisos";
 import { conectar, urlDe, type Rol } from "./apoyo/conexiones";
 import { sinDejarRastro } from "./apoyo/transacciones";
 import { exigirCiParaEncenderElAgente } from "./apoyo/solo-en-ci";
@@ -208,6 +209,25 @@ describe("proceso agente", () => {
 
       expect(await agente.fin).toEqual({ codigo: 0, senal: null });
       expect(agente.salida()).toContain('"agente apagado"');
+    },
+    PLAZO_DE_PROCESO_MS,
+  );
+
+  test(
+    "purga lo vencido de avisos con su propia conexión, la que usa de verdad",
+    async () => {
+      const [vencida] = await arranque.$queryRawUnsafe<Array<{ id: string }>>(`INSERT INTO aviso_tope
+        (numero_huella, clase, en) VALUES (${HUELLA("a")}, 'codigo', now() - interval '25 hours') RETURNING id::text AS id`);
+      const queda = async (): Promise<boolean> =>
+        (await arranque.$queryRaw<unknown[]>`SELECT 1 FROM aviso_tope WHERE id = ${vencida!.id}::uuid`).length > 0;
+      const agente = lanzar(AGENTE, { DATABASE_URL: urlDe("AGENTE") });
+      const fallo = (): boolean => agente.salida().includes("falló la purga de avisos");
+      while ((await queda()) && !fallo() && !terminado(agente.hijo)) await pausa();
+
+      expect(fallo()).toBe(false);
+      expect(await queda()).toBe(false);
+      agente.hijo.kill("SIGTERM");
+      expect(await agente.fin).toEqual({ codigo: 0, senal: null });
     },
     PLAZO_DE_PROCESO_MS,
   );

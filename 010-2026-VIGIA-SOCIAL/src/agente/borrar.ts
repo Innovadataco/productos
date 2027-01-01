@@ -1,6 +1,7 @@
 /**
- * El ciclo de borrar: por cada cliente activo, en pausa o no, con permiso o sin él. No espera a X ni al modelo. Cada
- * paso va por su cuenta: el que falla se anota y los demás siguen.
+ * El ciclo de borrar: primero la purga de avisos, que no es de ningún cliente, y después cada cliente activo, en pausa o
+ * no, con permiso o sin él. No espera a X ni al modelo. Cada paso va por su cuenta: el que falla se anota y los demás
+ * siguen.
  */
 import { anotarSinCaer } from "@/agente/ciclo";
 import { porCadaCliente } from "@/agente/por-cliente";
@@ -17,6 +18,8 @@ import { leerParametro } from "@/parametros/leer";
 import type { Registro } from "@/registro/log";
 
 export interface DepsBorrar {
+  /** En su transacción: ver `purgarAvisos`. */
+  purgarAvisos(): Promise<number>;
   clientes(): Promise<readonly string[]>;
   enCliente(cliente: string): EnTransaccion;
   readonly reloj: Reloj;
@@ -101,12 +104,24 @@ async function atender(v: Vuelta): Promise<void> {
   await aTotales(v, pasada, zona, dias);
 }
 
+/** Antes de repartir: corre aunque no haya ningún cliente, ni canal, ni clave, o aunque pedirlos falle. */
+async function purgarLosAvisos(d: DepsBorrar): Promise<void> {
+  try {
+    await d.purgarAvisos();
+  } catch (error) {
+    anotarSinCaer("falló la purga de avisos", () =>
+      d.registro.error("falló la purga de avisos", { ciclo: "borrar", ...datosDeError(error) }),
+    );
+  }
+}
+
 export function crearTareaBorrar(d: DepsBorrar): (senal: AbortSignal) => Promise<void> {
   let vueltas = 0;
   return async (senal) => {
     const vuelta = vueltas++;
     const alFallar = (cliente: string, error: unknown): void =>
       d.registro.error("falló un cliente al borrar", { ciclo: "borrar", cliente, ...datosDeError(error) });
+    await purgarLosAvisos(d);
     await porCadaCliente(await d.clientes(), { vuelta, aLaVez: 1, senal, alFallar }, (cliente) =>
       atender({ d, cliente, senal }),
     );

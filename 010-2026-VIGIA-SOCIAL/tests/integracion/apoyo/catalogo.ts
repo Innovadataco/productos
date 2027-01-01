@@ -160,7 +160,7 @@ export const huellasDeFunciones = (db: Consulta) =>
      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public'
        AND (p.prosecdef OR p.prorettype = 'trigger'::regtype
-            OR p.proname IN ('vs010_analisis_borrar', 'vs010_aviso_texto', 'vs010_borrar_lo_leido', 'vs010_cliente_actual',
+            OR p.proname IN ('vs010_analisis_borrar', 'vs010_aviso_candado', 'vs010_aviso_texto', 'vs010_borrar_lo_leido', 'vs010_cliente_actual',
                         'vs010_usuario_actual'))
      ORDER BY p.proname::text COLLATE "C"`,
   );

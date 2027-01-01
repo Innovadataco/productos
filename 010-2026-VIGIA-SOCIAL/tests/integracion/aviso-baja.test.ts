@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { evaluarIntentos } from "@/agente/aviso-destino/codigos";
 import { pedirCodigo } from "@/avisos/web";
+import { purgarAvisos } from "@/db/con-cliente";
 import {
   A, AJENA, apagar, B, comoAgente, comoPersona, conectarRoles, confirmar, contar, contexto, cruzar, despedidas, DOBLE,
   DOBLE_EN_A, escribir, llavero,
@@ -168,7 +169,7 @@ test("la purga no espera a una baja en curso: lo que ella tiene tomado se lo dej
       await tx.$executeRawUnsafe(`UPDATE usuario SET estado = 'baja' WHERE id = '${DOBLE}'`);
       await sostener();
     }),
-    () => comoAgente(roles, B.id, (tx) => tx.$queryRawUnsafe("SELECT * FROM public.vs010_aviso_por_atender()")),
+    () => purgarAvisos(roles.agente),
   );
   expect(espero).toBe(false);
   expect(await filas("true")).toEqual(EN_CERO);

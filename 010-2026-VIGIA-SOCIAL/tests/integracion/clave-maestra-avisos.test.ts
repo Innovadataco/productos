@@ -7,6 +7,7 @@ import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { emitirCodigos } from "@/agente/aviso-destino/codigos";
 import { generarLlaveCliente } from "@/cifrado/llave-cliente";
+import { purgarAvisos } from "@/db/con-cliente";
 import { LLAVERO } from "./apoyo/agente";
 import { avisosPorVencer, ejecutarSinDisparadores, INTENTO_VIVO, sembrarComprobacion } from "./apoyo/clave";
 import { conectar } from "./apoyo/conexiones";
@@ -45,6 +46,8 @@ test("se purga lo vencido; la solicitud viva sigue pedida, sin intento gastado n
   const solicitudes = await filas("aviso_solicitud");
   const intentos = await filas("aviso_intento");
 
+  // La purga va aparte y no abre ninguna llave.
+  await purgarAvisos(agente);
   const dichas: string[] = [];
   await expect(emitirCodigos({
     clienteId: A.id, llavero: LLAVERO, llaveDeNumero: randomBytes(32), db: agente,

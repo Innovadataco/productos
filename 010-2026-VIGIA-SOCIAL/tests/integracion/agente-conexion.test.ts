@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { correrAgente } from "@/agente/arrancar";
 import { relojReal, type Reloj } from "@/agente/reloj";
 import { PLAZO_DE_MIRADA_MS } from "@/agente/vigilante-de-clave";
-import { clientesActivos, comprobacionesDeClave } from "@/db/con-cliente";
+import { clientesActivos, comprobacionesDeClave, purgarAvisos } from "@/db/con-cliente";
 import type { Proveedor } from "@/ia/contrato";
 import { crearRegistro } from "@/registro/log";
 import { crearDependenciasX } from "@/conexion-x/dependencias-x";
@@ -42,6 +42,8 @@ const RELOJ: Reloj = {
 let arranque: PrismaClient;
 let agente: PrismaClient;
 const enMarcha = new Set<() => Promise<unknown>>();
+/** Falla sin tumbar nada: si no se mira, no se nota. */
+let purgasFallidas: string[] = [];
 
 beforeAll(() => {
   arranque = conectar("ARRANQUE");
@@ -51,6 +53,9 @@ beforeEach(() => sembrarClientes(arranque));
 afterEach(async () => {
   // Una prueba que falla a mitad no puede dejar un agente leyendo sobre la base de la siguiente.
   await Promise.all([...enMarcha].map((apagar) => apagar()));
+  const fallidas = purgasFallidas;
+  purgasFallidas = [];
+  expect(fallidas).toEqual([]);
 });
 afterAll(async () => {
   if (arranque) await vaciarBase(arranque);
@@ -97,13 +102,20 @@ function arrancar(fetch: typeof globalThis.fetch, entorno: Record<string, string
   const fin = correrAgente({
     proceso,
     entorno,
-    registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(l) }),
+    registro: crearRegistro({
+      nivel: "info",
+      escribir: (l) => {
+        lineas.push(l);
+        if (l.includes("falló la purga de avisos")) purgasFallidas.push(l);
+      },
+    }),
     x: { ...crearDependenciasX(), fetch },
     reloj: RELOJ,
     proveedorDe: () => proveedor,
     clientes: () => clientesActivos(agente),
     enCliente: (cliente) => comoAgente(agente, cliente),
     comprobaciones: () => comprobacionesDeClave(agente),
+    purgarAvisos: () => purgarAvisos(agente),
   }).finally(() => (resuelto = true));
   const apagar = () => {
     proceso.emit("SIGTERM");

@@ -13,6 +13,7 @@ test("sin clave maestra ni llaves de la app arranca igual, dice qué falta y se 
     entorno: { VIGIA_CICLO_X_DIA: "1", VIGIA_IA_URL: "http://localhost:11435" },
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(JSON.parse(l)) }),
     clientes: async () => [],
+    purgarAvisos: async () => 0,
     comprobaciones: async () => [],
     enCliente: () => () => Promise.reject(new Error("aquí no se usa la base")),
   });
@@ -36,6 +37,7 @@ test("apagar mientras se mira la clave por primera vez no arranca ningún ciclo 
     entorno: {},
     registro: crearRegistro({ nivel: "info", escribir: () => {} }),
     clientes: () => Promise.reject(new Error("ningún ciclo debía arrancar")),
+    purgarAvisos: async () => 0,
     enCliente: () => () => Promise.reject(new Error("aquí no se usa la base")),
     comprobaciones: () => {
       miradas += 1;

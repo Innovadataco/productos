@@ -629,6 +629,8 @@ model AvisoSolicitud {
   pedidaEn     DateTime  @default(dbgenerated("clock_timestamp()")) @map("pedida_en") @db.Timestamptz(6)
   emitidaEn    DateTime? @map("emitida_en") @db.Timestamptz(6)
   venceEn      DateTime? @map("vence_en") @db.Timestamptz(6)
+  /// Desde cuándo está el número, contado a través de «pedir otro código».
+  numeroDesde  DateTime? @map("numero_desde") @db.Timestamptz(6)
 
   cliente    Cliente          @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   usuario    Usuario          @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -638,6 +640,7 @@ model AvisoSolicitud {
   @@unique([id, clienteId, usuarioId], map: "aviso_solicitud_de_quien")
   @@index([usuarioId, pedidaEn], map: "aviso_solicitud_usuario_idx")
   @@index([clienteId, pedidaEn], map: "aviso_solicitud_cliente_idx")
+  @@index([pedidaEn], map: "aviso_solicitud_pedida_idx")
   @@map("aviso_solicitud")
 }
 
@@ -653,6 +656,7 @@ model AvisoIntento {
   solicitud AvisoSolicitud @relation(fields: [solicitudId, clienteId, usuarioId], references: [id, clienteId, usuarioId], onDelete: Cascade, onUpdate: Restrict, map: "aviso_intento_solicitud_fkey")
 
   @@index([solicitudId], map: "aviso_intento_solicitud_idx")
+  @@index([escritoEn], map: "aviso_intento_escrito_idx")
   @@map("aviso_intento")
 }
 
@@ -686,6 +690,8 @@ model AvisoDespedida {
   numeroHuella Bytes    @map("numero_huella")
   creadaEn     DateTime @map("creada_en") @db.Timestamptz(6)
   venceEn      DateTime @map("vence_en") @db.Timestamptz(6)
+  /// La última vez que su sobre no abrió.
+  noAbreEn     DateTime? @map("no_abre_en") @db.Timestamptz(6)
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -694,6 +700,13 @@ model AvisoDespedida {
   @@index([clienteId], map: "aviso_despedida_cliente_idx")
   @@index([usuarioId], map: "aviso_despedida_usuario_idx")
   @@map("aviso_despedida")
+}
+
+/// Una sola fila: el candado de los topes (0058).
+model AvisoCandado {
+  id Int @id @db.SmallInt
+
+  @@map("aviso_candado")
 }
 
 /// Sin cliente ni persona.

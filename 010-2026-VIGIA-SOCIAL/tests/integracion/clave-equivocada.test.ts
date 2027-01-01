@@ -16,7 +16,7 @@ import { destinosDe } from "@/agente/aviso-destino/destinos";
 import { relojReal, type Reloj } from "@/agente/reloj";
 import { crearVigilanteDeClave } from "@/agente/vigilante-de-clave";
 import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
-import { clientesActivos, comprobacionesDeClave } from "@/db/con-cliente";
+import { clientesActivos, comprobacionesDeClave, purgarAvisos } from "@/db/con-cliente";
 import type { Proveedor } from "@/ia/contrato";
 import { crearRegistro } from "@/registro/log";
 import { Secreto } from "@/x/secreto";
@@ -176,10 +176,13 @@ function arrancarAgente({ ahora, clientes, entorno = ENTORNO }: {
     clientes,
     enCliente: (cliente) => comoAgente(agente, cliente),
     comprobaciones: () => comprobacionesDeClave(agente),
+    purgarAvisos: () => purgarAvisos(agente),
   });
   const apagar = async () => {
     proceso.emit("SIGTERM");
     await fin;
+    // Falla sin tumbar nada: si no se mira, no se nota.
+    expect(lineas.filter((l) => l.msg === "falló la purga de avisos")).toEqual([]);
   };
   return { lineas, aX, alModelo, apagar };
 }
@@ -231,7 +234,8 @@ test("no se cierra, envía, gasta ni borra nada que no haya vencido, y queda el 
     clienteId: A.id, llavero, llaveDeNumero: randomBytes(32), db: agente, registrar: () => {},
   })).resolves.toEqual([]);
   await expect(enA((tx) => destinosDe(tx, A.id, llavero, { entorno: {} }))).rejects.toBeInstanceOf(ErrorAvisosSinLlave);
-  await expect(enA((tx) => despedidasDe(tx, A.id, llavero))).rejects.toBeInstanceOf(ErrorAvisosSinLlave);
+  // No lanza: se llevaría las marcas con la transacción. No entrega nada y marca lo que habría entregado.
+  await expect(enA((tx) => despedidasDe(tx, A.id, llavero, { registrar: () => {} }))).resolves.toEqual([]);
   await enA(evaluarIntentos);
 
   const despues = await huella();
@@ -258,9 +262,11 @@ test("no se cierra, envía, gasta ni borra nada que no haya vencido, y queda el 
   expect(despues.analisis_total_dia).toEqual(expect.arrayContaining(antes.analisis_total_dia!));
   expect(despues.aviso_solicitud).toHaveLength(antes.aviso_solicitud!.length - 1);
   expect(despues.aviso_despedida).toHaveLength(antes.aviso_despedida!.length - 1);
-  for (const t of ["aviso_solicitud", "aviso_despedida"]) {
-    expect(antes[t]).toEqual(expect.arrayContaining(despues[t]!));
-  }
+  expect(antes.aviso_solicitud).toEqual(expect.arrayContaining(despues.aviso_solicitud!));
+  // De la despedida que queda solo cambia la marca de «no abrió».
+  const sinMarca = (h: Huella) => filasDe(h, "aviso_despedida").map(({ no_abre_en: _, ...resto }) => resto);
+  expect(sinMarca(antes)).toEqual(expect.arrayContaining(sinMarca(despues)));
+  expect(filasDe(despues, "aviso_despedida")).toEqual([expect.objectContaining({ no_abre_en: expect.any(String) })]);
   // El intento vivo se queda, y evaluar lo marca revisado: su solicitud sigue pedida y no gasta nada.
   const vivo = filasDe(antes, "aviso_intento").find((i) => i.id === INTENTO_VIVO);
   expect(filasDe(antes, "aviso_intento").map((i) => i.id).sort()).toEqual([INTENTO_VENCIDO, INTENTO_VIVO]);

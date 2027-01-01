@@ -1,7 +1,7 @@
 /** El número anterior, para un último mensaje. No es destino: no sirve para alertas. */
 import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import type { Transaccion } from "@/db/con-cliente";
-import { abrirDe, abrirLlavesDeAvisos, registrarAviso, type Registrar, type SobreDeUsuario } from "./abrir";
+import { abrirDe, abrirLlavesDeAvisos, ErrorAvisosSinLlave, registrarAviso, type Registrar, type SobreDeUsuario } from "./abrir";
 
 export interface Despedida {
   readonly id: string;
@@ -9,6 +9,14 @@ export interface Despedida {
   readonly numero: string;
 }
 
+/** Deja de ir primero: en la pasada siguiente sale otra del mismo número, si la hay. */
+async function marcarQueNoAbre(tx: Transaccion, id: string): Promise<void> {
+  await tx.$executeRaw`SELECT public.vs010_aviso_despedida_no_abre(${id}::uuid)`;
+}
+
+/**
+ * Lo que no abre queda marcado en la misma transacción. Por eso, sin la llave entera no lanza: se llevaría las marcas.
+ */
 export async function despedidasDe(
   tx: Transaccion,
   clienteId: string,
@@ -19,11 +27,22 @@ export async function despedidasDe(
     SELECT id::text AS id, usuario::text AS usuario, sobre, llave_version AS version
     FROM public.vs010_aviso_despedidas()`;
   if (filas.length === 0) return [];
-  const llaves = await abrirLlavesDeAvisos(tx, clienteId, llavero);
-  return filas.flatMap((fila) => {
+  let llaves: ReadonlyMap<number, Buffer>;
+  try {
+    llaves = await abrirLlavesDeAvisos(tx, clienteId, llavero);
+  } catch (error) {
+    if (!(error instanceof ErrorAvisosSinLlave)) throw error;
+    for (const fila of filas) await marcarQueNoAbre(tx, fila.id);
+    registrar("aviso_llave_no_disponible", { cliente: clienteId });
+    return [];
+  }
+  const abiertas: Despedida[] = [];
+  for (const fila of filas) {
     const numero = abrirDe(fila, clienteId, llaves, registrar);
-    return numero === null ? [] : [{ id: fila.id, usuarioId: fila.usuario, numero }];
-  });
+    if (numero === null) await marcarQueNoAbre(tx, fila.id);
+    else abiertas.push({ id: fila.id, usuarioId: fila.usuario, numero });
+  }
+  return abiertas;
 }
 
 /** Enviado: el número se borra en todos los clientes. */

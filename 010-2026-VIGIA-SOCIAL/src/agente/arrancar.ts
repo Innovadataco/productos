@@ -10,7 +10,7 @@ import { crearConexion } from "@/agente/conexion";
 import { relojReal, type Reloj } from "@/agente/reloj";
 import { crearVigilanteDeClave, type DepsVigilante } from "@/agente/vigilante-de-clave";
 import { obtenerLlavero, type Llavero } from "@/cifrado/llavero";
-import { clientesActivos, comprobacionesDeClave, conClienteDeAgente } from "@/db/con-cliente";
+import { clientesActivos, comprobacionesDeClave, conClienteDeAgente, purgarAvisos } from "@/db/con-cliente";
 import type { Registro } from "@/registro/log";
 import { crearDependenciasX } from "@/conexion-x/dependencias-x";
 import type { DependenciasX } from "@/x/transporte";
@@ -23,6 +23,7 @@ export interface OpcionesDeArranque {
   readonly reloj?: Reloj;
   readonly proveedorDe?: DepsCiclos["proveedorDe"];
   readonly clientes?: DepsCiclos["clientes"];
+  readonly purgarAvisos?: DepsCiclos["purgarAvisos"];
   readonly enCliente?: DepsCiclos["enCliente"];
   readonly comprobaciones?: DepsVigilante["leer"];
 }
@@ -55,6 +56,7 @@ export function correrAgente(o: OpcionesDeArranque): Promise<number> {
     crearCiclo({ nombre: "clave", cadaMs: CADA_MINUTO_MS, tarea: mirar, reloj, registro }),
     ...crearCiclos({
       clientes: o.clientes ?? (() => clientesActivos()),
+      purgarAvisos: o.purgarAvisos ?? (() => purgarAvisos()),
       enCliente, reloj, registro, entorno, conexion, proveedorDe, llavero,
     }),
   ];

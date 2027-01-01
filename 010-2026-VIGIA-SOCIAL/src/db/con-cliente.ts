@@ -72,8 +72,22 @@ export async function clientesActivos(db?: Pick<PrismaClient, "$queryRaw">): Pro
 }
 
 /**
- * Las comprobaciones de la clave maestra: de ningún cliente y sin nada de ellos. Junto con `clientesActivos`, lo único
- * que el agente consulta sin un cliente fijado.
+ * Borra lo vencido de avisos, de cualquier cliente y sin nada de ellos: solo dice cuántas filas. No espera a nadie.
+ */
+export async function purgarAvisos(db?: Base): Promise<number> {
+  const base = db ?? (await baseDe("vs010_agente"));
+  return base.$transaction(
+    async (tx) => {
+      const [fila] = await tx.$queryRaw<Array<{ borradas: number }>>`SELECT public.vs010_aviso_purgar() AS borradas`;
+      return fila?.borradas ?? 0;
+    },
+    { maxWait: ESPERA_MAXIMA_MS, timeout: PLAZO_TRANSACCION_MS },
+  );
+}
+
+/**
+ * Las comprobaciones de la clave maestra: de ningún cliente y sin nada de ellos. El agente solo consulta tres cosas sin
+ * un cliente fijado: esta, `clientesActivos` y `purgarAvisos`.
  */
 export async function comprobacionesDeClave(
   db?: Pick<PrismaClient, "$queryRaw">,

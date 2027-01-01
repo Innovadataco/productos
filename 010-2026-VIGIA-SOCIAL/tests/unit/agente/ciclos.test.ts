@@ -17,6 +17,7 @@ function montar(entorno: Record<string, string>, conexion: PiezasDeConexion | nu
   const lineas: Array<Record<string, unknown>> = [];
   const ciclos = crearCiclos({
     clientes: async () => [],
+    purgarAvisos: async () => 0,
     enCliente: () => () => Promise.reject(new Error("aquí no se usa la base")),
     reloj: crearRelojSimulado().reloj,
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(JSON.parse(l)) }),
@@ -94,6 +95,7 @@ test("al apagarse, el ciclo de las conexiones espera las rondas en curso", async
   };
   const ciclo = crearCiclos({
     clientes: async () => ["cliente-0"],
+    purgarAvisos: async () => 0,
     enCliente: () => () => Promise.reject(new Error("aquí no se usa la base")),
     reloj: crearRelojSimulado().reloj,
     registro: crearRegistro({ nivel: "info", escribir: () => {} }),
