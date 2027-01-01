@@ -42,8 +42,10 @@ CREATE FUNCTION vs010_x_autorizacion_retiro() RETURNS trigger
   SET search_path = pg_catalog, pg_temp
   AS $$
 BEGIN
-  -- Lo que se dijo de un permiso no vale para el siguiente, ni para un retiro que empieza.
-  IF (NEW.estado = 'por_retirar' AND OLD.estado <> 'por_retirar') OR NEW.token_version > OLD.token_version THEN
+  -- Lo que se dijo de un permiso no vale para el siguiente, ni para un retiro que empieza. Subir la versión sin
+  -- guardar otro permiso no es uno nuevo.
+  IF NEW.estado = 'por_retirar' AND (OLD.estado <> 'por_retirar'
+      OR (NEW.token_version > OLD.token_version AND NEW.permiso_sobre IS DISTINCT FROM OLD.permiso_sobre)) THEN
     NEW.retiro_renovacion_en := NULL;
     NEW.retiro_renovacion_estado := NULL;
     NEW.retiro_renovacion_error := NULL;
@@ -61,12 +63,21 @@ BEGIN
       RAISE EXCEPTION 'vs010: lo que X contestó a un retiro solo lo anota el agente' USING ERRCODE = 'check_violation';
     END IF;
     -- Lo confirmado solo se anula entero, y solo porque una comprobación nueva mostró que el acceso todavía sirve.
-    IF ((OLD.retiro_renovacion_en IS NOT NULL AND NEW.retiro_renovacion_en IS DISTINCT FROM OLD.retiro_renovacion_en)
-        OR (OLD.retiro_acceso_en IS NOT NULL AND NEW.retiro_acceso_en IS DISTINCT FROM OLD.retiro_acceso_en))
+    IF ((OLD.retiro_renovacion_en IS NOT NULL AND ROW(NEW.retiro_renovacion_en, NEW.retiro_renovacion_estado)
+          IS DISTINCT FROM ROW(OLD.retiro_renovacion_en, OLD.retiro_renovacion_estado))
+        OR (OLD.retiro_acceso_en IS NOT NULL AND ROW(NEW.retiro_acceso_en, NEW.retiro_acceso_estado)
+          IS DISTINCT FROM ROW(OLD.retiro_acceso_en, OLD.retiro_acceso_estado)))
        AND NOT COALESCE(NEW.retiro_renovacion_en IS NULL AND NEW.retiro_acceso_en IS NULL
          AND NEW.retiro_comprobacion_estado BETWEEN 200 AND 299
          AND NEW.retiro_comprobacion_en IS DISTINCT FROM OLD.retiro_comprobacion_en, false) THEN
       RAISE EXCEPTION 'vs010: un retiro confirmado no se borra' USING ERRCODE = 'check_violation';
+    END IF;
+    -- Y una comprobación nueva que muestra que sirve, obliga a anularlo.
+    IF NEW.retiro_comprobacion_estado BETWEEN 200 AND 299
+       AND ROW(NEW.retiro_comprobacion_en, NEW.retiro_comprobacion_estado)
+         IS DISTINCT FROM ROW(OLD.retiro_comprobacion_en, OLD.retiro_comprobacion_estado)
+       AND num_nonnulls(NEW.retiro_renovacion_en, NEW.retiro_acceso_en) > 0 THEN
+      RAISE EXCEPTION 'vs010: si el acceso todavía sirve, lo confirmado no vale' USING ERRCODE = 'check_violation';
     END IF;
   END IF;
 

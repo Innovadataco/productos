@@ -34,16 +34,24 @@ const NO_ACEPTADO = 401;
 const sirve = (estado: number | null): boolean => estado !== null && estado >= 200 && estado < 300;
 const quedaDesde = (venceEn: Date, desde: Date): number => venceEn.getTime() - desde.getTime();
 
-/** Lo que no se envió queda como estaba. */
+/** Fuera de lo que HTTP define no dice nada, y la base no lo guarda (0052). */
+const codigo = (estado: number | null): number | null =>
+  estado !== null && estado >= 200 && estado <= 599 ? estado : null;
+
+/** Lo que no salió hacia X queda como estaba. */
 export function trasEnviar(c: Constancia, r: ResultadoRetiro, ahora: Date): Constancia {
   const dicho = (antes: DichoDeToken, t: RetiroDeToken | undefined): DichoDeToken =>
-    t ? { en: t.confirmado ? ahora : null, estado: t.estado, error: t.error } : antes;
+{
+    if (!t?.salio) return antes;
+    const estado = codigo(t.estado);
+    return { en: t.confirmado ? ahora : null, estado, error: estado === null ? null : t.error };
+  };
   return { ...c, renovacion: dicho(c.renovacion, r.renovacion), acceso: dicho(c.acceso, r.acceso) };
 }
 
 /** Si el acceso todavía sirve, lo que X confirmó no vale y hay que volver a enviar los dos. */
 export function trasComprobar(c: Constancia, estado: number | null, ahora: Date): Constancia {
-  const comprobacion = { en: ahora, estado };
+  const comprobacion = { en: ahora, estado: codigo(estado) };
   if (!sirve(estado)) return { ...c, comprobacion };
   return { renovacion: { ...c.renovacion, en: null }, acceso: { ...c.acceso, en: null }, comprobacion };
 }

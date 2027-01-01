@@ -360,6 +360,13 @@ La autorización de cada cliente está en `src/conexion-x/`. El agente ya la usa
 
 Si el acceso venció y X confirmó la renovación, ya no se puede comprobar: cierra a «revisar en X». Un permiso nuevo empieza sin confirmaciones. La pregunta se anota en el gasto (modo «retiro»), pero no la frenan ni los topes, ni el freno, ni un fallo del gasto. Lo que se retira al canjear o al renovar no se comprueba: queda siempre a «revisar en X». El disparador `x_autorizacion_retiro` exige estas reglas.
 
+Al desplegar la 0052: parar el agente, migrar, aplicar `privilegios.sql` y subir el código nuevo. El agente anterior no puede cerrar un retiro con ella puesta.
+
+Límites del retiro:
+- La base exige que lo anotado sea coherente, no prueba que X lo haya contestado: un agente comprometido puede inventarlo, y una web comprometida puede guardar en el canje un permiso que no es el que X dio.
+- «Revisar en X» queda en la base, en la auditoría y en `conexionPara`, pero **todavía no hay pantalla que lo muestre**. La que se haga debe mostrarlo.
+- La base acepta la baja con un retiro enviado, aunque la comprobación haya dado 2xx. Quien conecte `retirarParaBaja` no debe seguir con `pendiente` sin decidirlo.
+
 **Baja:** solo cuenta como enviado lo que pudo llegar a X (un corte por tiempo sí; sin red, no). Sin un envío no se abandona, salvo que el sobre guardado no abra (no hay qué enviar). A los 7 días se cierra con «revisar en X». `retirarParaBaja` responde `nada`, `retirada`, `revisar_en_x`, `pendiente` u `ocupada`; la base rechaza la baja si queda algo abierto o por retirar sin un envío. La hora del retiro la pone la base, y los datos del permiso (versión de la llave, permisos y horas del acceso) solo cambian junto con el permiso.
 
 **En la base** (con `cliente_id` y seguridad por fila forzada; el ingreso no tiene nada):

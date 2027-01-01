@@ -206,6 +206,7 @@ const FUNCIONES_DEFINER = [
   "vs010_sesion_viva(p_huella bytea) -> TABLE(sesion uuid, de_usuario uuid, en_cliente uuid, vence_el timestamp with time zone, inactiva boolean) | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_usuario_baja_cierra() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_x_audita() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_x_autorizacion_retiro() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_x_baja() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
 ];
 
@@ -414,6 +415,7 @@ const HUELLAS: string[] = [
   "vs010_usuario_baja_cierra | b09-9ee-a79-9ad-abf-2d5-e41-2ec-e28-b07-8a",
   "vs010_x_audita | 4fd-aef-a9f-706-02c-df4-9ff-1ec-1c9-a4b-55",
   "vs010_x_autorizacion_paso | 151-e8c-b50-212-be7-b49-71f-e11-3bb-4e3-70",
+  "vs010_x_autorizacion_retiro | a1b-347-beb-48f-969-c61-a08-f63-86c-e7a-b1",
   "vs010_x_baja | bc2-16c-53f-2a3-d92-3f0-589-6f9-90f-c3a-72",
   "vs010_x_cuenta_fija | ac9-2b3-1ad-4de-672-972-998-f2c-de9-f85-9a",
 ];

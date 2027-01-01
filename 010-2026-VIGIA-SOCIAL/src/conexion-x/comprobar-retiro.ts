@@ -30,7 +30,14 @@ export async function comprobarRetiro(d: DepsRetiro, acceso: Secreto): Promise<n
   const ajustes = resolverAjustes(ajustesOAuth(d.ajustesX));
   const costo = ajustes.tarifaUsuarioMicroUsd;
   const reserva = await sinFrenar(d, () => d.contador.para("retiro").reservar(costo, "menciones"));
-  const intento = await enviarLectura(d.x, "/2/users/me", new URLSearchParams(), acceso, ajustes);
+  let intento: Intento;
+  try {
+    intento = await enviarLectura(d.x, "/2/users/me", new URLSearchParams(), acceso, ajustes);
+  } catch (error) {
+    // No se pudo armar: no salió nada.
+    if (reserva) await sinFrenar(d, () => reserva.liberar());
+    throw error;
+  }
   if (reserva) await sinFrenar(d, () => cerrarGasto(reserva, intento, costo));
   return intento.clase === "respuesta" || intento.clase === "ilegible" ? intento.estado : null;
 }

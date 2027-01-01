@@ -205,6 +205,8 @@ describe("cada regla del disparador", () => {
       ["con un 503", `${NINGUNA}, ${comprobada(503)}`],
       ["solo una de las dos", `retiro_acceso_en = NULL, ${comprobada(200)}`],
       ["por otra hora", "retiro_renovacion_en = now() + interval '1 hour'"],
+      ["por otro estado", "retiro_acceso_estado = 204"],
+      ["subiendo solo la versión", `${NINGUNA}, token_version = token_version + 1`],
     ])("lo confirmado no se borra %s", async (_caso, cambios) => {
       await pedido();
       expect((await trasConfirmar(poner(cambios))).error).toMatch(/un retiro confirmado no se borra/);
@@ -215,9 +217,30 @@ describe("cada regla del disparador", () => {
       expect(await trasConfirmar(poner(`${NINGUNA}, ${comprobada(200)}`))).toEqual({ filas: 1, error: "" });
     });
 
+    test("un 2xx no se anota sin anular lo confirmado", async () => {
+      await pedido();
+      expect((await trasConfirmar(poner(comprobada(200)))).error).toMatch(/lo confirmado no vale/);
+    });
+
+    test("subir solo la versión no borra lo confirmado; guardar otro permiso, sí", async () => {
+      await pedido();
+      const quedan = (cambios: string) =>
+        sinDejarRastro(roles.arranque, [], async (tx) => {
+          await pasarARol(tx, "vs010_agente", { cliente: A.id, usuario: PRIMERA });
+          await tx.$executeRawUnsafe(poner(LAS_DOS));
+          await tx.$executeRawUnsafe(poner(cambios));
+          const [f] = await tx.$queryRawUnsafe<Array<{ n: number }>>(
+            "SELECT num_nonnulls(retiro_renovacion_en, retiro_acceso_en) AS n FROM x_autorizacion",
+          );
+          return f!.n;
+        });
+      expect(await quedan("token_version = token_version + 1")).toBe(2);
+      expect(await quedan(`token_version = token_version + 1, permiso_sobre = ${OTRO_SOBRE}`)).toBe(0);
+    });
+
     test.each([
       ["sin comprobar", ""],
-      ["con un 200", `, ${comprobada(200)}`],
+      ["con un 200", `, ${NINGUNA}, ${comprobada(200)}`],
       ["con un 403", `, ${comprobada(403)}`],
       ["comprobado antes de confirmar", `, ${comprobada(401, "now() - interval '1 minute'")}`],
       ["comprobado sin margen", `, ${comprobada(401, "acceso_vence_en - interval '299 seconds'")}`],

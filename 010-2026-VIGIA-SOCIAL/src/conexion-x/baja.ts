@@ -23,7 +23,7 @@ export interface DepsBaja {
   readonly retirar: () => Promise<void>;
 }
 
-/** `revisar_en_x`: quedó cerrada sin que X lo confirmara. */
+/** `revisar_en_x`: quedó cerrada sin comprobar que el permiso dejó de servir. */
 export type ResultadoDeBaja = "nada" | "retirada" | "revisar_en_x" | "pendiente" | "ocupada";
 
 export async function retirarParaBaja(d: DepsBaja): Promise<ResultadoDeBaja> {

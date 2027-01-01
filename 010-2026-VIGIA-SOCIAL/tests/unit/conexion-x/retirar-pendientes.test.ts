@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
+import { comprobarRetiro } from "@/conexion-x/comprobar-retiro";
 import { retirarPendientes } from "@/conexion-x/retirar-pendientes";
+import { Secreto } from "@/x/secreto";
 import { caido, HORAS_2, ACCESO, montar, RENOVACION, revocado, type Montaje, type OpcionesMontaje } from "./apoyo/montaje";
 
 const noRetira = { estado: 400 };
@@ -186,6 +188,17 @@ describe("la comprobación", () => {
     expect(await m.fila()).toMatchObject({ estado: "por_retirar", constancia: { comprobacion: { estado: 401 } } });
   });
 
+  test("si falla la espera, lo confirmado se guarda y no se reenvía", async () => {
+    const m = await pendiente({ guion: [revocado, revocado, caido] });
+    const d = m.depsAgente();
+    await retirarPendientes({ ...d, x: { ...d.x, esperar: () => Promise.reject(new TypeError("senuelo")) } });
+    expect(await m.fila()).toMatchObject({ estado: "por_retirar", constancia: { renovacion: { estado: 200 }, acceso: { estado: 200 } } });
+    m.avanzar(AJUSTES_CONEXION.turnoMs);
+    await ronda(m);
+    expect(m.rutas()).toEqual(["revoke", "revoke", "me"]);
+    expect((await m.fila()).estado).toBe("cerrada");
+  });
+
   test("a los 7 días sin poder comprobar se abandona a revisar en X", async () => {
     const m = montar({ guion: [revocado, revocado, { estado: 503 }, { estado: 503 }] });
     const lejos = new Date(m.ahora().getTime() + 30 * 24 * 3_600_000);
@@ -226,6 +239,13 @@ describe("el gasto de comprobar", () => {
     expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: false });
     expect(m.lineas.join("")).toContain("el gasto de comprobar");
     expect(m.lineas.join("")).not.toContain("senuelo");
+  });
+
+  test("si el acceso no se puede ni enviar, la reserva no queda abierta", async () => {
+    const m = montar();
+    await expect(comprobarRetiro(m.depsAgente(), new Secreto("con espacio"))).rejects.toThrow();
+    expect(m.simulado.peticiones).toEqual([]);
+    expect(m.gasto.apuntes).toMatchObject([{ modo: "retiro", estado: "liberada" }]);
   });
 
   test("con el contador de otro cliente no se llama a X", async () => {

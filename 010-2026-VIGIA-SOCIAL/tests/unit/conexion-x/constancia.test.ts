@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
 import {
   columnasDeConstancia, comprobado, constanciaDe, finDeRetiro, puedeComprobar, SIN_CONSTANCIA, trasComprobar, trasEnviar,
   type Constancia,
@@ -26,6 +28,23 @@ describe("lo que X contestó a cada envío", () => {
     const antes = trasEnviar(SIN_CONSTANCIA, { renovacion: SI, acceso: NO }, AHORA);
     expect(trasEnviar(antes, { acceso: SI }, en(1))).toMatchObject({ renovacion: { en: AHORA }, acceso: { en: en(1) } });
   });
+});
+
+test("un reenvío que no sale no borra lo último que se supo", () => {
+  const antes = trasEnviar(SIN_CONSTANCIA, { renovacion: NO, acceso: NO }, AHORA);
+  const noSalio = { confirmado: false, estado: null, error: null, salio: false };
+  expect(trasEnviar(antes, { renovacion: noSalio, acceso: noSalio }, en(1))).toEqual(antes);
+});
+
+test.each([199, 600, 999])("un estado %i, que la base no guarda, es «no se sabe»", (estado) => {
+  const raro = { confirmado: false, estado, error: "otro", salio: true };
+  expect(trasEnviar(SIN_CONSTANCIA, { renovacion: raro }, AHORA)).toEqual(SIN_CONSTANCIA);
+  expect(trasComprobar(LOS_DOS, estado, AHORA).comprobacion).toEqual({ en: AHORA, estado: null });
+});
+
+test("el margen del código es el de la base", () => {
+  const sql = readFileSync(new URL("../../../prisma/migrations/0052_x_retiro_confirmado/migration.sql", import.meta.url), "utf8");
+  expect(sql).toContain(`interval '${AJUSTES_CONEXION.margenComprobacionMs / 60_000} minutes'`);
 });
 
 describe("la comprobación", () => {
