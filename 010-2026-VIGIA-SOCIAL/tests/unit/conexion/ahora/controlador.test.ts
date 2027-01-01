@@ -276,8 +276,7 @@ describe("preguntar", () => {
     control.preguntar(OPCION);
     await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: CALMA });
     pasar(CADA_MS);
-    // Del mismo día: las horas no retroceden.
-    const datos = { ...DATOS_ALERTA, horas: DATOS_CALMA.horas };
+    const datos = { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, id: "m-nuevo" } };
     await cargas.contestar(bien({ tipo: "datos", datos }));
     expect(estado()).toEqual({ tipo: "listo", datos, respuesta: RESPUESTA });
 
@@ -464,10 +463,21 @@ describe("respuestas cruzadas", () => {
     abrir(CALMA);
     control.preguntar(OPCION);
     pasar(CADA_MS);
+    const nuevos = { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, id: "m-nuevo" } };
+    await cargas.contestar(bien({ tipo: "datos", datos: nuevos }));
+    await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: CALMA });
+
+    expect(estado()).toEqual({ tipo: "listo", datos: nuevos, respuesta: RESPUESTA });
+  });
+
+  test("si contestó con un nivel y ya se ve otro, no se enseña: se puede volver a preguntar", async () => {
+    abrir(CALMA);
+    control.preguntar(OPCION);
+    pasar(CADA_MS);
     await cargas.contestar(bien(ALERTA));
     await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: CALMA });
 
-    expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA, respuesta: RESPUESTA });
+    expect(estado()).toEqual({ tipo: "error", operacion: "preguntar", pregunta: OPCION, datos: DATOS_ALERTA });
   });
 
   test("el fallo de una carga anterior a la respuesta no se anuncia", async () => {
@@ -1228,5 +1238,57 @@ describe("salir en otra pestaña", () => {
     mostrar(true);
 
     expect(cargas.cuantas()).toBe(1);
+  });
+});
+
+describe("la respuesta cuando cambia el nivel", () => {
+  /** Las mismas horas del día: aquí lo único que cambia es el nivel. */
+  const ALERTA: CargaAhora = { tipo: "datos", datos: { ...DATOS_ALERTA, horas: DATOS_CALMA.horas } };
+  const SIN_NIVEL: CargaAhora = { tipo: "datos", datos: { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, nivel: null } } };
+  const contestada = async (carga: CargaAhora) => {
+    abrir(carga);
+    control.preguntar(OPCION);
+    await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga });
+    expect(estado()).toHaveProperty("respuesta", RESPUESTA);
+  };
+
+  test.each([
+    ["de calma a alerta", CALMA, ALERTA],
+    ["de alerta a calma", ALERTA, CALMA],
+    ["de calma a no saberlo", CALMA, SIN_NIVEL],
+  ])("%s, se quita", async (_caso, antes, despues) => {
+    await contestada(antes);
+    pasar(CADA_MS);
+    await cargas.contestar(bien(despues));
+
+    expect(estado()).toEqual({ tipo: "listo", datos: despues.tipo === "datos" ? despues.datos : null });
+  });
+
+  test("si el cambio lo trae la misma respuesta, se queda", async () => {
+    abrir(CALMA);
+    control.preguntar(OPCION);
+    await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: ALERTA });
+
+    expect(estado()).toMatchObject({ tipo: "listo", datos: { mensaje: { nivel: "alerta" } }, respuesta: RESPUESTA });
+  });
+
+  test("también al intentar otra vez después de un fallo", async () => {
+    await contestada(CALMA);
+    pasar(CADA_MS);
+    await cargas.contestar(FALLO);
+    expect(estado()).toHaveProperty("respuesta", RESPUESTA);
+    control.reintentar();
+    await cargas.contestar(bien(ALERTA));
+
+    expect(estado()).toMatchObject({ tipo: "listo", datos: { mensaje: { nivel: "alerta" } } });
+    expect(estado()).not.toHaveProperty("respuesta");
+  });
+
+  test("si sin noticias la calma ya no se sostiene, su respuesta tampoco", async () => {
+    await contestada(CALMA);
+    await fallar(5, FALLO);
+
+    expect(estado()).toMatchObject({ tipo: "error", datos: { mensaje: { nivel: null } } });
+    expect(estado()).not.toHaveProperty("respuesta");
   });
 });

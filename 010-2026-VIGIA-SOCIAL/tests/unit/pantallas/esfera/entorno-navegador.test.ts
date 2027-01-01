@@ -87,6 +87,17 @@ describe("entorno del navegador: lecturas", () => {
     expect(crearEntornoNavegador(lienzo).medir()).toEqual({ ancho: 375, alto: 800, densidad: 3 });
   });
 
+  test("mide y vigila el sitio libre, contado desde el borde del lienzo", () => {
+    const caja = (top: number, bottom: number) => ({ getBoundingClientRect: () => ({ top, bottom }) });
+    Object.assign(soporte, caja(10, 810));
+    const hueco = caja(70, 230) as unknown as HTMLElement;
+    const entorno = crearEntornoNavegador(lienzo, hueco);
+
+    expect(entorno.medir()).toMatchObject({ zona: { techo: 60, piso: 220 } });
+    entorno.alCambiar(() => undefined);
+    expect(de(Tamano)[0].mirando).toEqual([lienzo, hueco]);
+  });
+
   test("lee «reducir movimiento»", () => {
     const entorno = crearEntornoNavegador(lienzo);
     expect(consultar).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)");

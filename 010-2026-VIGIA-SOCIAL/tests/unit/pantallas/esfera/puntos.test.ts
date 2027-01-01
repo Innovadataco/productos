@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { ALCANCE } from "@/pantallas/esfera/parametros";
 import { calcularMedidas } from "@/pantallas/esfera/medidas";
 import { crearNube } from "@/pantallas/esfera/nube";
 import { calcularPuntos, crearPuntos } from "@/pantallas/esfera/puntos";
@@ -35,6 +36,33 @@ describe("medidas", () => {
     expect(calcularMedidas({ ancho: 1400, alto: 2000, densidad: 0 }).radio).toBeCloseTo(158.4, 10);
     expect(calcularMedidas({ ancho: 1400, alto: 600, densidad: 0 })).toMatchObject({ densidad: 1 });
     expect(calcularMedidas({ ancho: 1400, alto: 600, densidad: 1 }).radio).toBeCloseTo(102, 10);
+  });
+
+  const ventana = { ancho: 390, alto: 664, densidad: 2 };
+
+  test("si el texto deja sitio de sobra, queda como en el boceto", () => {
+    expect(calcularMedidas({ ...ventana, zona: { techo: 60, piso: 430 } })).toEqual(calcularMedidas(ventana));
+  });
+
+  test.each([[60, 220], [60, 300], [104, 210]])("entre %i y %i cabe entera y no pasa del piso", (techo, piso) => {
+    const { radio, cy } = calcularMedidas({ ...ventana, zona: { techo, piso } });
+
+    expect(radio).toBeGreaterThan(30);
+    expect(cy - radio * ALCANCE).toBeGreaterThanOrEqual(techo - 0.001);
+    expect(cy + radio * ALCANCE).toBeLessThanOrEqual(piso + 0.001);
+  });
+
+  test("apenas apretada se achica, a la altura del boceto", () => {
+    const { radio, cy } = calcularMedidas({ ...ventana, zona: { techo: 60, piso: 340 } });
+
+    expect(radio).toBeLessThan(calcularMedidas(ventana).radio);
+    expect(cy).toBe(calcularMedidas(ventana).cy);
+    expect(cy + radio * ALCANCE).toBeLessThanOrEqual(340);
+  });
+
+  test("sin sitio no se dibuja: radio 0, nunca negativo", () => {
+    expect(calcularMedidas({ ...ventana, zona: { techo: 60, piso: 60 } }).radio).toBe(0);
+    expect(calcularMedidas({ ...ventana, zona: { techo: 60, piso: 20 } }).radio).toBe(0);
   });
 });
 
