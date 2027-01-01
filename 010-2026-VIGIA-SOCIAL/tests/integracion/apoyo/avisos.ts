@@ -168,9 +168,11 @@ export const cerrar = (roles: Roles, cliente: string, id: string) =>
 export async function pedirYEmitir(roles: Roles, quien: Quien, n: number | null) {
   const solicitud = await pedir(roles, quien, n);
   const enviados = await emitir(roles, quien.cliente);
-  // El reloj de la base puede retroceder unos milisegundos, y lo escrito antes de emitir no vale: se espera a que pase.
-  await roles.arranque.$executeRaw`SELECT pg_sleep(greatest(0, extract(epoch FROM emitida_en - clock_timestamp())) + 0.001)
-    FROM aviso_solicitud WHERE id = ${solicitud}::uuid AND emitida_en > clock_timestamp()`;
+  // El reloj de la base de pruebas puede retroceder unos milisegundos, y lo escrito antes de emitir no vale. Esperar no
+  // basta, porque puede saltar después: se emite un segundo antes.
+  await roles.arranque.$executeRaw`UPDATE aviso_solicitud
+    SET emitida_en = emitida_en - interval '1 second', vence_en = vence_en - interval '1 second'
+    WHERE id = ${solicitud}::uuid AND emitida_en IS NOT NULL`;
   return { solicitud, codigo: enviados.find((e) => e.solicitudId === solicitud)?.codigo ?? null };
 }
 
