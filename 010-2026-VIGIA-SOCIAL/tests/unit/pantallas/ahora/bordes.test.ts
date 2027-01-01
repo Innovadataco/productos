@@ -6,7 +6,8 @@ import { pintar } from "./apoyo";
 
 test.each<[NombreBorde, readonly string[], readonly string[]]>([
   ["sin-conexion", ["Esto es lo último que supe.", "Sin conexión. Sigo intentando.", "Intentar otra vez"], ["En alerta", "En calma", "No pude"]],
-  ["sin-conexion-larga", ["Sin conexión.", "Lo último que supe: 14:25", "Intentar otra vez"], ["En alerta", "En calma", "No pude"]],
+  ["sin-conexion-larga", ["Sin conexión.", "Sin noticias desde las 14:25", "Intentar otra vez"], ["En alerta", "En calma", "No pude"]],
+  ["sin-respuesta-larga", ["No pude cargar la información.", "Sin noticias desde las 14:25", "Intentar otra vez"], ["En alerta", "En calma"]],
   ["cifras-grandes", ["12480 cuentas", "Faltan 20350 menciones", "10240 menciones esperan", "10110 menciones se borraron"], []],
   ["tema-largo", [TEMA_LARGO], []],
   ["cambio-de-dia", ["La lectura de X va atrasada", "Última lectura: ayer, 22:15"], ["En calma", "En alerta"]],

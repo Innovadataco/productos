@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { CASOS_DEL_CONTRATO, DATOS_ALERTA, DATOS_CALMA } from "@/app/vitrina/ejemplos.ficticio";
 import {
-  AJUSTE_DE_HORA_MS, ALERTA_SIN_NOTICIAS_MS, AUSENCIA_MS, CADA_MS, CALMA_SIN_NOTICIAS_MS, crearControladorAhora, DATOS_SIN_NOTICIAS_MS,
+  AJUSTE_DE_HORA_MS, AUSENCIA_MS, CADA_MS, CALMA_SIN_NOTICIAS_MS, crearControladorAhora, DATOS_SIN_NOTICIAS_MS,
   ESPERAS_MS, HORA_SIN_NOTICIAS_MS, PULSO_MS, SUENO_MS as DORMIDO_MS, type ControladorAhora,
 } from "@/conexion/ahora/controlador";
 import type { CargaAhora } from "@/conexion/ahora/cuerpos";
@@ -101,6 +101,11 @@ const estado = () => {
   const situacion = control.situacion();
   if (situacion.tipo !== "dentro") throw new Error("ya está fuera");
   return situacion.estado;
+};
+/** Como la escribe el equipo, sin depender de la zona de quien corre la prueba. */
+const horaDe = (ms: number) => {
+  const en = new Date(ms);
+  return { iso: en.toISOString(), etiqueta: `${en.getHours()}:${String(en.getMinutes()).padStart(2, "0")}` };
 };
 const mostrar = (seVe: boolean) => ((visible = seVe), avisar());
 
@@ -231,11 +236,8 @@ describe("si no contesta", () => {
     expect(estado().tipo).toBe("listo");
   });
 
-  test.each([
-    ["calma", CALMA, CALMA_SIN_NOTICIAS_MS],
-    ["alerta", ALERTA, ALERTA_SIN_NOTICIAS_MS],
-  ] as const)("«%s» no se sostiene para siempre: pasa a no saberse", async (nivel, carga, tope) => {
-    abrir(carga);
+  test("«En calma» no se sostiene para siempre: pasa a no saberse", async () => {
+    abrir(CALMA);
     // Minuto a minuto: un salto largo sería el equipo dormido.
     const nivelTras = async (ms: number) => {
       ahora += ms % CADA_MS;
@@ -245,7 +247,7 @@ describe("si no contesta", () => {
       return (estado() as Extract<EstadoAhora, { tipo: "listo" }>).datos.mensaje.nivel;
     };
 
-    expect(await nivelTras(tope - 1)).toBe(nivel);
+    expect(await nivelTras(CALMA_SIN_NOTICIAS_MS - 1)).toBe("calma");
     expect(await nivelTras(CADA_MS)).toBeNull();
   });
 
@@ -385,9 +387,9 @@ describe("nada se afirma sin noticias", () => {
     expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA });
   });
 
-  test("con el servidor caído más de media hora, un cambio de pestaña no borra la alerta", async () => {
+  test("con el servidor caído casi media hora, un cambio de pestaña no borra la alerta", async () => {
     abrir(ALERTA);
-    await fallar(31, FALLO);
+    await fallar(DATOS_SIN_NOTICIAS_MS / CADA_MS - 1, FALLO);
     mostrar(false);
     pasar(1000);
     mostrar(true);
@@ -573,27 +575,39 @@ describe("lo que se ve vence por su cuenta", () => {
     expect(estado()).toMatchObject({ datos: { mensaje: { nivel: null, texto: `${LO_ULTIMO} ${DATOS_CALMA.mensaje.texto}` } } });
   });
 
-  test("la alerta aguanta hasta los 60 minutos, y ni uno más", async () => {
+  test("el límite sin noticias es de 30 minutos", () => {
+    expect(DATOS_SIN_NOTICIAS_MS).toBe(30 * 60_000);
+  });
+
+  test.each([
+    ["sin red", SIN_RED, { sinConexion: true }],
+    ["si el servidor no contesta bien", FALLO, {}],
+  ] as const)("%s, la alerta aguanta 30 minutos; después se borra todo y queda desde cuándo", async (_caso, falla, dice) => {
+    const desde = horaDe(ahora);
     abrir(ALERTA);
-    await fallar(ALERTA_SIN_NOTICIAS_MS / CADA_MS - 1, FALLO);
+    await fallar(DATOS_SIN_NOTICIAS_MS / CADA_MS - 1, falla);
     expect(estado()).toMatchObject({ datos: { mensaje: { nivel: "alerta" } } });
 
     pasar(CADA_MS);
 
-    expect(estado()).toMatchObject({ datos: { mensaje: { nivel: null } } });
+    expect(estado()).toEqual({ tipo: "error", operacion: "cargar", ...dice, desde });
   });
 
-  test("a las 2 horas sin red los datos se borran: queda «sin conexión» y la hora de lo último", async () => {
-    abrir(ALERTA);
-    await fallar(DATOS_SIN_NOTICIAS_MS / CADA_MS - 1, SIN_RED);
-    expect(estado()).toHaveProperty("datos");
-
+  test("la hora es la del último contacto con Vigía, aunque X no se haya leído nunca", async () => {
+    abrir({ tipo: "sin_datos", lectura: { tipo: "primera_lectura" } });
     pasar(CADA_MS);
+    const desde = horaDe(ahora);
+    await cargas.contestar(bien({ tipo: "datos", datos: { ...DATOS_CALMA, lectura: { tipo: "sin_conectar", ultima: null } } }));
+    await fallar(DATOS_SIN_NOTICIAS_MS / CADA_MS, SIN_RED);
 
-    const { lectura } = DATOS_ALERTA;
-    const ultima = "ultima" in lectura ? lectura.ultima : null;
-    expect(ultima).not.toBeNull();
-    expect(estado()).toEqual({ tipo: "error", operacion: "cargar", sinConexion: true, ultima });
+    expect(estado()).toEqual({ tipo: "error", operacion: "cargar", sinConexion: true, desde });
+  });
+
+  test("si nunca contestó, no hay hora que decir", async () => {
+    abrir(null);
+    await fallar(DATOS_SIN_NOTICIAS_MS / CADA_MS, SIN_RED);
+
+    expect(estado()).toEqual({ tipo: "error", operacion: "cargar", sinConexion: true });
   });
 
   test("al día siguiente la hora sola ya no dice cuándo fue, y se quita", async () => {
@@ -796,23 +810,23 @@ describe("temporizadores que se cruzan", () => {
   test("uno que se adelanta un milisegundo no borra los datos: se vuelve a programar", async () => {
     const inicio = ahora;
     abrir(ALERTA);
-    await fallar(ALERTA_SIN_NOTICIAS_MS / CADA_MS - 1, FALLO);
+    await fallar(DATOS_SIN_NOTICIAS_MS / CADA_MS - 1, FALLO);
     pasar(CADA_MS - PULSO_MS / 2);
 
-    adelantada(inicio + ALERTA_SIN_NOTICIAS_MS);
+    adelantada(inicio + DATOS_SIN_NOTICIAS_MS);
     expect(estado()).toMatchObject({ datos: { mensaje: { nivel: "alerta" } } });
     pasar(1);
 
-    expect(estado()).toMatchObject({ datos: { mensaje: { nivel: null } } });
+    expect(estado()).not.toHaveProperty("datos");
   });
 
-  test("si vuelve sin red tras una ausencia larga, la hora de lo último también se quita a las 24 horas", async () => {
+  test("si vuelve sin red tras una ausencia larga, la hora del último contacto también se quita a las 24 horas", async () => {
     abrir(ALERTA);
     mostrar(false);
     pasar(AUSENCIA_MS);
     mostrar(true);
     await cargas.contestar(SIN_RED);
-    expect(estado()).toHaveProperty("ultima");
+    expect(estado()).toHaveProperty("desde");
 
     await fallar((HORA_SIN_NOTICIAS_MS - AUSENCIA_MS) / CADA_MS, SIN_RED);
 
@@ -853,7 +867,7 @@ describe("temporizadores que se cruzan", () => {
     expect(cargas.cuantas()).toBe(0);
   });
 
-  test("a las 2 horas sigue diciendo «sin conexión» aunque se esté reintentando", async () => {
+  test("a los 30 minutos sigue diciendo «sin conexión» aunque se esté reintentando", async () => {
     abrir(ALERTA);
     await fallar(DATOS_SIN_NOTICIAS_MS / CADA_MS - 1, SIN_RED);
     control.reintentar();
@@ -933,7 +947,7 @@ test("el aviso de red de un pedido abandonado no adelanta los siguientes", async
   expect(cargas.cuantas()).toBe(0);
 });
 
-describe("si el equipo se durmió con la página a la vista más de 2 horas", () => {
+describe("si el equipo se durmió con la página a la vista más de 30 minutos", () => {
   // El reloj avanza y ningún temporizador ha corrido todavía.
   const dormir = () => void (ahora += DATOS_SIN_NOTICIAS_MS);
 
@@ -967,7 +981,7 @@ describe("si el equipo se durmió con la página a la vista más de 2 horas", ()
   });
 });
 
-test("al volver con «Atrás» sin red tampoco queda la hora de lo último", async () => {
+test("al volver con «Atrás» sin red tampoco queda la hora del último contacto", async () => {
   abrir(ALERTA);
   congelada();
   restaurada();
@@ -1187,8 +1201,8 @@ describe("lo primero, leído por el servidor", () => {
     pasar(CADA_MS);
     expect(cargas.cuantas()).toBe(1);
 
-    pasar(ALERTA_SIN_NOTICIAS_MS - CADA_MS - DORMIDO_MS);
-    expect(estado()).toMatchObject({ datos: { mensaje: { nivel: null } } });
+    pasar(DATOS_SIN_NOTICIAS_MS - CADA_MS - DORMIDO_MS);
+    expect(estado()).not.toHaveProperty("datos");
   });
 
   test("si la página tardó en montar, como al volver con «Atrás» a medio cargar, primero confirma la sesión", async () => {

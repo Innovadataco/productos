@@ -2,20 +2,19 @@
  * Qué muestra «Ahora» y cuándo vuelve a pedir. No sabe de React ni del navegador: recibe el servicio, el reloj y la
  * visibilidad. Con 401, o al salir, los datos se sueltan antes de cualquier otra cosa.
  */
-import type { DatosAhora, EstadoAhora, LecturaAhora, Momento, PreguntaAhora, RespuestaAhora } from "../../pantallas/contrato/ahora";
+import type { DatosAhora, EstadoAhora, Momento, PreguntaAhora, RespuestaAhora } from "../../pantallas/contrato/ahora";
 import { LO_ULTIMO } from "../../pantallas/ahora/textos";
 import type { Reloj, Visibilidad } from "../../pantallas/entrada/puertos";
 import type { CargaAhora } from "./cuerpos";
 import { PLAZO_MS, type ServicioAhora } from "./servicio";
 
 export const CADA_MS = 60_000;
-/** Sin noticias del servidor, «En calma» deja de poder sostenerse a los 5 minutos y la alerta a los 60. */
+/** Sin noticias del servidor, «En calma» deja de poder sostenerse a los 5 minutos. La alerta aguanta lo que los datos. */
 export const CALMA_SIN_NOTICIAS_MS = 5 * 60_000;
-export const ALERTA_SIN_NOTICIAS_MS = 60 * 60_000;
 /** Lo mismo que dura la sesión sin uso: al volver después de eso, no se enseña nada sin confirmar. */
 export const AUSENCIA_MS = 30 * 60_000;
-/** Con la página a la vista y sin noticias, lo último que se supo se quita a las 2 horas. */
-export const DATOS_SIN_NOTICIAS_MS = 2 * 60 * 60_000;
+/** Con la página a la vista y sin noticias, lo último que se supo se quita a los 30 minutos. */
+export const DATOS_SIN_NOTICIAS_MS = 30 * 60_000;
 /** Pasado un día, la hora sola ya no dice cuándo fue. */
 export const HORA_SIN_NOTICIAS_MS = 24 * 60 * 60_000;
 /** Cada cuánto se comprueba que el equipo sigue despierto y que lo que se ve no ha vencido. */
@@ -63,7 +62,8 @@ export interface ControladorAhora {
   salir(): void;
 }
 
-const VENCIMIENTOS_MS = [CALMA_SIN_NOTICIAS_MS, ALERTA_SIN_NOTICIAS_MS, DATOS_SIN_NOTICIAS_MS, HORA_SIN_NOTICIAS_MS] as const;
+/** De menor a mayor: se busca el primero que falta. */
+const VENCIMIENTOS_MS = [CALMA_SIN_NOTICIAS_MS, DATOS_SIN_NOTICIAS_MS, HORA_SIN_NOTICIAS_MS] as const;
 
 const listo = (carga: CargaAhora, respuesta?: RespuestaAhora): EstadoAhora =>
   carga.tipo === "datos"
@@ -79,15 +79,21 @@ const respuestaDe = (estado: EstadoAhora) => ("respuesta" in estado ? estado.res
 const conPregunta = (estado: EstadoAhora) =>
   estado.tipo === "pensando" || (estado.tipo === "error" && estado.operacion === "preguntar") ? estado : null;
 
-/** Lo último que se supo, sin el nivel que ya no se puede sostener y sin contar como de ahora lo que dice la frase. */
+/**
+ * Lo último que se supo, sin el nivel que ya no se puede sostener y sin contar como de ahora lo que dice la frase. Una
+ * alerta no se apaga por falta de noticias: se queda hasta que los datos se quitan.
+ */
 export function envejecer(datos: DatosAhora, sinNoticias: number): DatosAhora {
   const { mensaje } = datos;
-  const tope = mensaje.nivel === "alerta" ? ALERTA_SIN_NOTICIAS_MS : CALMA_SIN_NOTICIAS_MS;
-  if (sinNoticias < tope || mensaje.texto.startsWith(LO_ULTIMO)) return datos;
+  if (mensaje.nivel === "alerta" || sinNoticias < CALMA_SIN_NOTICIAS_MS || mensaje.texto.startsWith(LO_ULTIMO)) return datos;
   return { ...datos, mensaje: { ...mensaje, nivel: null, texto: `${LO_ULTIMO} ${mensaje.texto}` } };
 }
 
-const ultimaDe = (lectura: LecturaAhora): Momento | null => ("ultima" in lectura ? lectura.ultima : null);
+/** Con la hora del equipo, que es donde se perdió el contacto. Las demás horas las escribe el servidor. */
+function momentoDelEquipo(ms: number): Momento {
+  const en = new Date(ms);
+  return { iso: en.toISOString(), etiqueta: `${en.getHours()}:${String(en.getMinutes()).padStart(2, "0")}` };
+}
 
 /** Las horas del día vuelven a empezar. Una respuesta de ayer dice «las 15:21» como si fuera de hoy: se quita. */
 const cambioDeDia = (antes: DatosAhora | undefined, carga: CargaAhora) =>
@@ -112,7 +118,8 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   let situacion: Situacion = { tipo: "dentro", estado: estadoInicial(inicial), saliendo: false, noSalio: false };
   /** De cuándo son los datos a la vista: cuando se pidieron, no cuando llegaron. */
   let ultimaNoticia = reloj.ahora() - ventana.abiertaHace();
-  let ultima = inicial?.tipo === "datos" ? ultimaDe(inicial.datos.lectura) : null;
+  /** Si `ultimaNoticia` es de verdad un contacto con el servidor que se puede contar. */
+  let huboContacto = inicial !== null;
   let fallos = 0;
   /** El último pedido no llegó a ninguna parte. */
   let sinRed = false;
@@ -146,7 +153,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   const alQuedarFuera = () => {
     cancelar();
     cancelarLatido();
-    ultima = null;
+    huboContacto = false;
     poner({ tipo: "fuera" });
   };
 
@@ -163,7 +170,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     fallos = 0;
     sinRed = false;
     volvioLaRed = false;
-    ultima = carga.tipo === "datos" ? ultimaDe(carga.datos.lectura) : null;
+    huboContacto = true;
   };
 
   const alCargarBien = (estado: EstadoAhora, carga: CargaAhora) => {
@@ -179,7 +186,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     const sinNoticias = transcurrido(ultimaNoticia);
     if (datos && vencidos()) ponerEstado(errorSinDatos(sinRed));
     else if (datos) ponerEstado(conDatos(estado, alDia(datos)));
-    else if (sinNoticias >= HORA_SIN_NOTICIAS_MS && "ultima" in estado) ponerEstado(errorSinDatos(sinRed));
+    else if (sinNoticias >= HORA_SIN_NOTICIAS_MS && "desde" in estado) ponerEstado(errorSinDatos(sinRed));
     latir();
   }
 
@@ -213,7 +220,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     tipo: "error",
     operacion: "cargar",
     ...(sinConexion && { sinConexion }),
-    ...(ultima && transcurrido(ultimaNoticia) < HORA_SIN_NOTICIAS_MS && { ultima }),
+    ...(huboContacto && transcurrido(ultimaNoticia) < HORA_SIN_NOTICIAS_MS && { desde: momentoDelEquipo(ultimaNoticia) }),
   });
   const alCargarMal = (estado: EstadoAhora, pedida: boolean, sinConexion: boolean): EstadoAhora => {
     const antes = datosDe(estado);
@@ -318,7 +325,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   function soltarLoDeAntes(): void {
     enCurso = null;
     descartados = ordenes;
-    ultima = null;
+    huboContacto = false;
   }
 
   /** Se sueltan los datos antes de que el navegador guarde la página: al volver no se ven ni un instante. */

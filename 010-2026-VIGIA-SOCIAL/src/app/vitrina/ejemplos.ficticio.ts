@@ -1,5 +1,5 @@
 /** Datos INVENTADOS para la vitrina y las pruebas de la pantalla «Ahora». Ninguna cuenta ni cifra es real. */
-import { ALERTA_SIN_NOTICIAS_MS, envejecer } from "@/conexion/ahora/controlador";
+import { CALMA_SIN_NOTICIAS_MS, envejecer } from "@/conexion/ahora/controlador";
 import type {
   DatosAhora,
   EstadoAhora,
@@ -273,23 +273,24 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
   "recarga-fallida-con-respuesta": { tipo: "error", operacion: "cargar", ...RESPONDIDA },
 };
 
-/** Sin noticias del servidor por más de una hora: la alerta ya no se sostiene. Al volver a la página, y tras fallar. */
+/** Sin noticias del servidor por más de 5 minutos: «En calma» ya no se sostiene. Al volver a la página, y tras fallar. */
 const NOMBRES_SIN_NOTICIAS = ["al-volver", "sin-noticias"] as const;
 type NombreSinNoticias = (typeof NOMBRES_SIN_NOTICIAS)[number];
-const VIEJOS = envejecer(DATOS_ALERTA, ALERTA_SIN_NOTICIAS_MS);
+const VIEJOS = envejecer(DATOS_CALMA, CALMA_SIN_NOTICIAS_MS);
 const SIN_NOTICIAS: Readonly<Record<NombreSinNoticias, EstadoAhora>> = {
   "al-volver": { tipo: "listo", datos: VIEJOS },
   "sin-noticias": { tipo: "error", operacion: "cargar", datos: VIEJOS },
 };
 
 /** Lo que más fuerza la pantalla: sin red, cifras de 5 dígitos, el tema más largo que admite la base y otro día. */
-export const NOMBRES_BORDE = ["sin-conexion", "sin-conexion-larga", "cifras-grandes", "tema-largo", "cambio-de-dia"] as const;
+export const NOMBRES_BORDE = ["sin-conexion", "sin-conexion-larga", "sin-respuesta-larga", "cifras-grandes", "tema-largo", "cambio-de-dia"] as const;
 export type NombreBorde = (typeof NOMBRES_BORDE)[number];
 export const LARGO_MAXIMO_DE_TEMA = 40;
 export const TEMA_LARGO = "la demora en la reparación del acueducto";
 export const BORDES: Readonly<Record<NombreBorde, EstadoAhora>> = {
   "sin-conexion": { tipo: "error", operacion: "cargar", datos: VIEJOS, sinConexion: true },
-  "sin-conexion-larga": { tipo: "error", operacion: "cargar", sinConexion: true, ultima: momento("14:25") },
+  "sin-conexion-larga": { tipo: "error", operacion: "cargar", sinConexion: true, desde: momento("14:25") },
+  "sin-respuesta-larga": { tipo: "error", operacion: "cargar", desde: momento("14:25") },
   "cifras-grandes": listo({
     mensaje: {
       id: "m-grandes",
