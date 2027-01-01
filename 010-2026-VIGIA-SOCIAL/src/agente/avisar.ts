@@ -56,10 +56,14 @@ export function crearTareaAvisar(d: DepsAvisar): (senal: AbortSignal) => Promise
   exigirParametros(d.entorno);
   const toca = crearLimiteDeAvisos(() => d.reloj.ahora());
   let vueltas = 0;
-  const alFallar = (cliente: string, error: unknown): void => {
-    if (!toca(cliente)) return;
-    d.registro.error("falló un cliente al avisar", { ciclo: "avisar", cliente, motivo: motivoMostrable(error) });
-  };
+  /** Una vez por hora por cada clave: decidir y purgar no se tapan entre sí. */
+  const anotar = (mensaje: string, clave: string, cliente: string, error: unknown): void =>
+    anotarSinCaer(mensaje, () => {
+      if (!toca(clave)) return;
+      d.registro.error(mensaje, { ciclo: "avisar", cliente, motivo: motivoMostrable(error) });
+    });
+  const alFallar = (cliente: string, error: unknown): void =>
+    anotar("falló un cliente al avisar", cliente, cliente, error);
   const atender = async (cliente: string): Promise<void> => {
     try {
       const resultado = await d.enCliente(cliente)((tx) => decidir(tx, d));
@@ -67,10 +71,14 @@ export function crearTareaAvisar(d: DepsAvisar): (senal: AbortSignal) => Promise
         d.registro.info("aviso anotado", { ciclo: "avisar", cliente, resultado });
       }
     } catch (error) {
-      anotarSinCaer("falló un cliente al avisar", () => alFallar(cliente, error));
+      alFallar(cliente, error);
     }
     // En otra transacción: que decidir falle no deja la cola sin purgar.
-    await d.enCliente(cliente)(purgarCola);
+    try {
+      await d.enCliente(cliente)(purgarCola);
+    } catch (error) {
+      anotar("falló un cliente al purgar sus avisos", `purga:${cliente}`, cliente, error);
+    }
   };
   return async (senal) => {
     const vuelta = vueltas++;
