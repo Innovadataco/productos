@@ -101,7 +101,12 @@ test("lee, encola, clasifica con su contexto y borra; el cliente sin configurar 
   await arranque.$executeRaw`INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
     SELECT ${CLIENTE_A}::text::uuid, 'intervalo_lectura_min', '5'::jsonb, 1, id, 'prueba' FROM usuario`;
 
+  // Un aviso viejo: si «avisar» corre, la purga se lo lleva.
+  await arranque.$executeRaw`INSERT INTO aviso_cola (cliente_id, tipo, en)
+    VALUES (${CLIENTE_A}::text::uuid, 'corte', now() - interval '31 days')`;
+
   const primero = montar();
+  await hasta(async () => (await arranque.$queryRaw<unknown[]>`SELECT 1 FROM aviso_cola`).length === 0);
   await hasta(async () => (await arranque.$queryRaw<unknown[]>`
     SELECT 1 FROM gasto_ciclo WHERE cliente_id = ${CLIENTE_A}::text::uuid`).length === 1);
   await primero.apagar();
@@ -122,7 +127,7 @@ test("lee, encola, clasifica con su contexto y borra; el cliente sin configurar 
   const [total] = await arranque.$queryRaw<Array<{ cantidad: number }>>`
     SELECT cantidad::int FROM analisis_total_dia WHERE cliente_id = ${CLIENTE_B}::text::uuid AND estado = 'vencida'`;
   expect(total?.cantidad).toBe(1);
-  expect([...primero.lineas, ...m.lineas].join("")).not.toMatch(/al avisar|"ciclo apagado"/);
+  expect([...primero.lineas, ...m.lineas].join("")).not.toMatch(/al avisar|al purgar|"ciclo apagado"/);
   expect(m.peticiones.join("")).not.toContain("cuenta_ejemplo");
   expect([...primero.lineas, ...m.lineas].join("")).not.toMatch(new RegExp(`zarzaparrilla|cuenta_ejemplo|${TOKEN}`));
 }, 50_000);

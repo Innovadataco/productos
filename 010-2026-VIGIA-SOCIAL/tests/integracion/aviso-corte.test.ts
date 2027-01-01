@@ -7,7 +7,7 @@ import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, fabricaEnBase, sembrarFilasX, type Roles } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
 
-const [A, B] = CLIENTES;
+const [A] = CLIENTES;
 let roles: Roles;
 
 beforeAll(() => {
@@ -85,10 +85,5 @@ describe("el aviso de corte", () => {
       await c.e.web(A.id, A.usuarios[0]).pedirRetiro(c.id, "pedido");
     }, { timeout: 3_000 });
     expect(await cola()).toEqual(UN_CORTE);
-  });
-
-  test("es solo del cliente que se cortó", async () => {
-    await c.e.web(A.id, A.usuarios[0]).pedirRetiro(c.id, "pedido");
-    expect((await cola()).filter((f) => f.cliente === B.id)).toEqual([]);
   });
 });

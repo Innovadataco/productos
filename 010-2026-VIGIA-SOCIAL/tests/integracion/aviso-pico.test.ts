@@ -294,6 +294,27 @@ describe("la baja del cliente", () => {
     await expect(baja).rejects.toThrow(/READ COMMITTED: en otro nivel podría no ver un aviso/);
   });
 
+  test.each([
+    ["aviso_cola", () => corte(CLIENTE_A)],
+    ["aviso_pico", () => `INSERT INTO aviso_pico (cliente_id, abierto_en, ultima_alerta_en)
+      VALUES ('${CLIENTE_A}', now(), now())`],
+  ])("si algo queda en %s, no se confirma", async (tabla, sembrar) => {
+    await arranque.$executeRawUnsafe(sembrar());
+    const antes = await contar();
+    // Un borrado que no borra, como cuando falta una política.
+    await arranque.$executeRawUnsafe(
+      "CREATE OR REPLACE FUNCTION freno_de_prueba() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+    await arranque.$executeRawUnsafe(
+      `CREATE TRIGGER a_freno_de_prueba BEFORE DELETE ON ${tabla} FOR EACH ROW EXECUTE FUNCTION freno_de_prueba()`);
+    try {
+      await expect(migrador.$transaction(baja)).rejects.toThrow(/quedaron avisos sin borrar/);
+      expect(await contar()).toEqual(antes);
+    } finally {
+      await arranque.$executeRawUnsafe(`DROP TRIGGER a_freno_de_prueba ON ${tabla}`);
+      await arranque.$executeRawUnsafe("DROP FUNCTION freno_de_prueba()");
+    }
+  });
+
   test("con la alerta a medio anotar, espera y borra también eso", async () => {
     let dada: Promise<unknown> | undefined;
     await conClienteDeAgente(CLIENTE_A, async (tx) => {
