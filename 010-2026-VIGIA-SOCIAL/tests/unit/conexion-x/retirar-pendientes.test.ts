@@ -49,12 +49,13 @@ describe("retirar lo pendiente", () => {
     expect((await m.e.volcar(m.a.id)).map((f) => f.estado)).toEqual(["por_retirar", "cerrada"]);
   });
 
-  test("sin llaves de la app no llama, no gasta intentos y queda dicho", async () => {
+  test("sin llaves de la app no llama ni gasta intentos, y no lo repite en cada vuelta", async () => {
     const m = await pendiente();
     await retirarPendientes({ ...m.depsAgente(), app: null });
     expect(m.simulado.peticiones).toEqual([]);
     expect((await m.fila()).intentos).toBe(0);
-    expect(m.lineas.join("")).toContain("llaves");
+    // Ya se avisa al arrancar el agente.
+    expect(m.lineas).toEqual([]);
   });
 
   test("un sobre que no abre no tumba la ronda y queda para otra", async () => {

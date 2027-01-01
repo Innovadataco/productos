@@ -1,4 +1,4 @@
-/** El montaje del agente: sin clave maestra no se cae; solo quedan apagados leer y clasificar. */
+/** El montaje del agente: sin clave maestra no se cae; quedan apagados leer, clasificar y las conexiones. */
 import { EventEmitter } from "node:events";
 import { expect, test } from "vitest";
 import { correrAgente } from "@/agente/arrancar";
@@ -17,6 +17,6 @@ test("sin clave maestra ni llaves de la app arranca igual, dice qué falta y se 
   proceso.emit("SIGTERM");
   await expect(fin).resolves.toBe(0);
   const apagados = lineas.filter((l) => l.msg === "ciclo apagado");
-  expect(apagados.map((l) => l.ciclo)).toEqual(["leer", "clasificar"]);
+  expect(apagados.map((l) => l.ciclo)).toEqual(["leer", "clasificar", "conexiones"]);
   expect(apagados.every((l) => String(l.motivo).includes("VIGIA_CLAVE_MAESTRA_ACTIVA"))).toBe(true);
 });

@@ -39,11 +39,18 @@ export interface LlaveGuardada {
   readonly sobre: unknown;
 }
 
+export class ErrorSinLlaveVigente extends ErrorMostrable {
+  constructor() {
+    super("El cliente no tiene una llave vigente.");
+    this.name = "ErrorSinLlaveVigente";
+  }
+}
+
 /** La vigente del cliente de la transacción. */
 export async function leerLlave(tx: Transaccion): Promise<LlaveGuardada> {
   const [fila] = await tx.$queryRaw<LlaveGuardada[]>`
     SELECT version, sobre FROM llave_cliente WHERE sobre IS NOT NULL ORDER BY version DESC LIMIT 1`;
-  if (!fila) throw new ErrorMostrable("El cliente no tiene una llave vigente.");
+  if (!fila) throw new ErrorSinLlaveVigente();
   return fila;
 }
 

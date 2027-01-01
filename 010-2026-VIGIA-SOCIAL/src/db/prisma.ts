@@ -20,7 +20,7 @@ const VARIABLE_DE_URL: Readonly<Record<RolDeBase, "DATABASE_URL" | "VIGIA_URL_IN
  * por encima de `statement_timeout`. Mandan sobre lo que traiga la URL. En la app y el agente solo faltaba el último: los
  * otros dos ya tienen omisión (5 s y 10 s).
  */
-const LIMITES_DE_CONEXION: Readonly<Record<RolDeBase, Readonly<Record<string, string>>>> = {
+export const LIMITES_DE_CONEXION: Readonly<Record<RolDeBase, Readonly<Record<string, string>>>> = {
   vs010_ingreso: { connect_timeout: "3", pool_timeout: "4", socket_timeout: "7" },
   vs010_app: { socket_timeout: "20" },
   vs010_agente: { socket_timeout: "20" },

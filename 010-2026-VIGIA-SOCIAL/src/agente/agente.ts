@@ -31,10 +31,11 @@ const LATIDO_MS = 2 ** 31 - 1;
 /** Menos que los 30 s que suele dar quien detiene el proceso antes de matarlo. */
 const GRACIA_MS = 25_000;
 /**
- * Para lo pendiente, aparte de la gracia: una renovación puede tardar 15 s en X, 26 s de esperas entre reintentos de
- * guardado y hasta 20 s de socket en cada uno de sus cuatro intentos (121 s). Con holgura.
+ * Para lo pendiente, aparte de la gracia. Lo más largo es retirar una fila: 128 s de envíos, esperas y comprobación en
+ * X y 20 s de socket en cada una de sus cuatro operaciones contra la base (208 s); preguntar qué cuenta entró llega a
+ * 201 s y una renovación a 121 s. Con holgura y por debajo del turno.
  */
-const PLAZO_PENDIENTE_MS = 150_000;
+export const PLAZO_PENDIENTE_MS = 240_000;
 
 export interface Agente {
   /** Se resuelve con el código de salida tras la primera señal; se rechaza si no puede arrancar. */

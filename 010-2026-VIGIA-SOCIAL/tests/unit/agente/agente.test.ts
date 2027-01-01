@@ -306,11 +306,11 @@ describe("lo que queda pendiente al apagar", () => {
     expect(m.mensajes().at(-1)).toBe("agente apagado");
   });
 
-  test("lo pendiente tiene plazo propio, de 150 s: vencido se anota y se apaga", async () => {
+  test("lo pendiente tiene plazo propio, de 240 s: vencido se anota y se apaga", async () => {
     const m = montarPendiente();
     m.iniciar();
     m.proceso.emit("SIGTERM");
-    await vi.advanceTimersByTimeAsync(150_000 - 1);
+    await vi.advanceTimersByTimeAsync(240_000 - 1);
     expect(m.estado.codigo).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     expect(m.estado.codigo).toBe(0);

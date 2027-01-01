@@ -5,7 +5,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { exigirUuid } from "@/validacion/uuid";
-import { ErrorCifrado } from "./errores";
+import { ErrorCifrado, ErrorClaveMaestraAusente } from "./errores";
 import { LARGO_CLAVE, type Llavero } from "./llavero";
 import { cifrar, descifrar, esSobre, type Sobre } from "./sobre";
 
@@ -29,7 +29,7 @@ function aadDeDato({ clienteId, version, tabla, campo, filaId }: LugarDelDato): 
 
 function maestra(llavero: Llavero, version: string): Buffer {
   const clave = llavero.claves.get(version);
-  if (!clave) throw new ErrorCifrado(`La clave maestra ${version} no está cargada.`);
+  if (!clave) throw new ErrorClaveMaestraAusente(`La clave maestra ${version} no está cargada.`);
   return clave;
 }
 

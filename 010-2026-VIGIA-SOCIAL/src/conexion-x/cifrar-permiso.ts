@@ -36,6 +36,21 @@ export interface CifradorDePermiso {
   abrirVerificador(filaId: string, sobre: unknown): Secreto;
 }
 
+/** Para la llave de un cliente que no abre: así la cola corre y abandona cada fila a su plazo. */
+export function cifradorQueNoAbre(clienteId: string): CifradorDePermiso {
+  const negar = (): never => {
+    throw new ErrorCifrado("La llave del cliente no abre.");
+  };
+  return Object.freeze({
+    clienteId,
+    version: 0,
+    cifrarPermiso: negar,
+    abrirPermiso: negar,
+    cifrarVerificador: negar,
+    abrirVerificador: negar,
+  });
+}
+
 /** Abre el permiso de una fila, comprobando antes la versión de la llave. */
 export function abrirDeFila(
   cifrador: CifradorDePermiso,

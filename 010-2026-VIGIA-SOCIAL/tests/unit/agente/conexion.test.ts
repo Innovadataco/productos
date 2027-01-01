@@ -4,7 +4,8 @@ import { crearConexion } from "@/agente/conexion";
 import { crearRegistro } from "@/registro/log";
 import { dependencias } from "../x/apoyo/x-simulado";
 
-const AVISO = "faltan las llaves de la app de X: los permisos no se renuevan";
+const AVISO =
+  "faltan las llaves de la app de X: no se renuevan ni se retiran permisos, ni se pregunta qué cuenta entró";
 
 function montar(entorno: Record<string, string>) {
   const lineas: Array<Record<string, unknown>> = [];

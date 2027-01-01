@@ -3,7 +3,7 @@
  * empieza tomando el bloqueo del cliente: comprobar y escribir son un solo paso. Además, cada `UPDATE` repite en su
  * condición el estado que leyó. El reloj entra por parámetro.
  */
-import type { Transaccion } from "@/db/con-cliente";
+import { esTransaccionDe, type Transaccion } from "@/db/con-cliente";
 import type { Sobre } from "@/cifrado/sobre";
 import { ErrorMostrable } from "@/errores";
 import type { EnTransaccion } from "@/gasto/transaccion";
@@ -28,8 +28,20 @@ export async function bloquearConexion(tx: Transaccion, clienteId: string): Prom
     'vs010:conexion-x:' || ${clienteId}::uuid::text, 0))`;
 }
 
+/**
+ * El bloqueo y las sentencias nombran a `clienteId`: si la transacción es de otro, no se sigue. Con el cliente ya
+ * inactivo sí se sigue: guardar debe decir «turno_perdido» para que se retire el permiso nuevo, no lanzar y dejarlo
+ * vivo.
+ */
+async function exigirClienteFijado(tx: Transaccion, clienteId: string): Promise<void> {
+  if (!(await esTransaccionDe(tx, clienteId))) {
+    throw new ErrorMostrable("La transacción no es del cliente de la conexión con X.");
+  }
+}
+
 export const conBloqueo = <T>(d: DepsBaseX, fn: (tx: Transaccion) => Promise<T>): Promise<T> =>
   d.enTransaccion(async (tx) => {
+    await exigirClienteFijado(tx, d.clienteId);
     await bloquearConexion(tx, d.clienteId);
     return fn(tx);
   });

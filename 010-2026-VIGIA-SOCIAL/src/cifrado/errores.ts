@@ -5,3 +5,11 @@ export class ErrorCifrado extends Error {
     this.name = "ErrorCifrado";
   }
 }
+
+/** Falta en el llavero la clave que el sobre pide: es de configuración, y el sobre puede estar bien. */
+export class ErrorClaveMaestraAusente extends ErrorCifrado {
+  constructor(mensaje: string) {
+    super(mensaje);
+    this.name = "ErrorClaveMaestraAusente";
+  }
+}

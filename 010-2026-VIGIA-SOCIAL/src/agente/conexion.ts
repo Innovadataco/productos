@@ -1,8 +1,10 @@
 /**
- * La conexión con X del agente: con qué se pide y se renueva el permiso de cada cliente y qué cuenta tiene. Cada
- * petición arma sus piezas y las suelta: la baja destruye la llave del cliente y no puede quedar una copia abierta.
+ * La conexión con X del agente: con qué se pide y se renueva el permiso de cada cliente, qué cuenta tiene y la ronda
+ * que identifica y retira. Cada petición arma sus piezas y las suelta: la baja destruye la llave del cliente y no puede
+ * quedar una copia abierta.
  */
 import { randomUUID } from "node:crypto";
+import { crearAtencion } from "@/agente/atender-conexion";
 import type { PiezasDeConexion } from "@/agente/ciclos";
 import type { LlaveGuardada } from "@/agente/lector-de-cliente";
 import type { Llavero } from "@/cifrado/llavero";
@@ -28,28 +30,35 @@ export interface DepsConexion {
 }
 
 export type ConexionDeAgente = PiezasDeConexion & {
-  /** Se resuelve cuando ningún permiso está a medias: salir antes pierde el que X ya entregó. */
+  /**
+   * Se resuelve cuando ningún permiso está a medias: salir antes pierde el que X ya entregó o deja un retiro sin
+   * anotar. Nunca rechaza.
+   */
   reposo(): Promise<void>;
 };
 
 export function crearConexion({ enCliente, registro, entorno, llavero, x, ajustesX }: DepsConexion): ConexionDeAgente {
   const app = leerAppX(entorno);
-  if (!app) registro.warn("faltan las llaves de la app de X: los permisos no se renuevan");
+  if (!app) {
+    registro.warn(
+      "faltan las llaves de la app de X: no se renuevan ni se retiran permisos, ni se pregunta qué cuenta entró",
+    );
+  }
   // Sin llaves no hay renovación que adelantar: intentarlo en cada lectura solo llenaría el registro.
   const ajustes = app ? AJUSTES_CONEXION : Object.freeze({ ...AJUSTES_CONEXION, margenRenovacionMs: 0 });
   const enVuelo = new Set<Promise<void>>();
 
-  const apuntar = (pieza: PiezaPermisoX): void => {
-    const reposo = pieza.reposo();
-    enVuelo.add(reposo);
+  /** Un trabajo que falla también deja de estar en vuelo: lo anota quien lo pidió. */
+  const apuntar = (trabajo: Promise<unknown>): void => {
     const quitar = (): void => void enVuelo.delete(reposo);
-    void reposo.then(quitar, quitar);
+    const reposo: Promise<void> = trabajo.then(quitar, quitar);
+    enVuelo.add(reposo);
   };
 
   const vigilada = (pieza: PiezaPermisoX): PiezaPermiso => {
     // La pieza anota el trabajo al recibir la llamada: su reposo, pedido justo después, ya lo incluye.
     const conApunte = <T>(trabajo: T): T => {
-      apuntar(pieza);
+      apuntar(pieza.reposo());
       return trabajo;
     };
     return {
@@ -73,8 +82,16 @@ export function crearConexion({ enCliente, registro, entorno, llavero, x, ajuste
       }),
     );
 
+  const ronda = crearAtencion({ enCliente, registro, entorno, llavero, x, ajustesX, app, ajustes });
+  const atender = (cliente: string, senal: AbortSignal): Promise<void> => {
+    const trabajo = ronda(cliente, senal);
+    apuntar(trabajo);
+    return trabajo;
+  };
+
   return Object.freeze({
     permisoDe,
+    atender,
     cuentaConectada,
     x,
     reposo: async () => {
