@@ -4,8 +4,16 @@
  */
 import { randomBytes } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { emitirCodigos, evaluarIntentos } from "@/agente/avisos/codigos";
+import { cerrarDespedida, despedidasDe } from "@/agente/avisos/despedidas";
+import { destinosDe } from "@/agente/avisos/destinos";
+import { apagarAvisos, escribirCodigo, estadoDeAviso, pedirCodigo } from "@/avisos/web";
 import { generarLlaveCliente } from "@/cifrado/llave-cliente";
+import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { numeroDePrueba, REGLA_DE_PRUEBA } from "../../apoyo/numeros";
+import { conectar } from "./conexiones";
 import { CLIENTES, sembrarConexion } from "./conexion-x";
+import { vaciarBase } from "./limpieza";
 import { pasarARol, sinDejarRastro } from "./transacciones";
 
 export const [A, B] = CLIENTES;
@@ -75,4 +83,128 @@ export function filasDe({ cliente, usuario }: Quien, n: number): string[] {
     `INSERT INTO aviso_despedida (id, cliente_id, usuario_id, numero_sobre, llave_version, numero_huella, creada_en,
       vence_en) VALUES ('${uuid(400 + n)}', ${dueno}, ${SOBRE}, 1, ${HUELLA("d")}, now(), now() + interval '24 hours')`,
   ];
+}
+
+// --- El camino real: la web con su sesión y el agente con sus funciones. ---
+
+export const llaveDeNumero = randomBytes(32);
+
+export interface Roles {
+  readonly arranque: PrismaClient;
+  readonly app: PrismaClient;
+  readonly agente: PrismaClient;
+}
+
+export const conectarRoles = (): Roles => ({
+  arranque: conectar("ARRANQUE"),
+  app: conectar("APP", 4),
+  agente: conectar("AGENTE", 4),
+});
+
+export async function soltarRoles(roles: Roles | undefined): Promise<void> {
+  if (!roles) return;
+  await vaciarBase(roles.arranque);
+  await Promise.all([roles.arranque, roles.app, roles.agente].map((db) => db.$disconnect()));
+}
+
+const TABLAS_DE_AVISOS = ["intento", "solicitud", "destino", "despedida", "aceptacion", "tope"].map((t) => `aviso_${t}`);
+
+/** Sin disparadores: para dejar la base como solo la dejan el tiempo u otro camino. */
+export async function forzar(arranque: PrismaClient, ...sentencias: string[]): Promise<void> {
+  await arranque.$transaction([
+    arranque.$executeRawUnsafe("SET LOCAL session_replication_role = replica"),
+    ...sentencias.map((s) => arranque.$executeRawUnsafe(s)),
+  ]);
+}
+
+/** Entre pruebas: solo lo de avisos y su huella en la cuenta. */
+export const vaciarAvisos = (arranque: PrismaClient): Promise<void> =>
+  forzar(arranque, ...TABLAS_DE_AVISOS.map((t) => `DELETE FROM ${t}`), "DELETE FROM auditoria_cuenta");
+
+export const consultar = <T = Record<string, unknown>>(arranque: PrismaClient, sql: string): Promise<T[]> =>
+  arranque.$queryRawUnsafe<T[]>(sql);
+
+export async function contar(arranque: PrismaClient, tabla: string, donde = "true"): Promise<number> {
+  const [fila] = await consultar<{ n: number }>(arranque, `SELECT count(*)::int AS n FROM ${tabla} WHERE ${donde}`);
+  return fila!.n;
+}
+
+export const comoPersona = <T>(roles: Roles, quien: Quien, fn: (tx: Transaccion) => Promise<T>): Promise<T> =>
+  conCliente(quien.cliente, quien.usuario, fn, roles.app);
+
+export const comoAgente = <T>(roles: Roles, cliente: string, fn: (tx: Transaccion) => Promise<T>): Promise<T> =>
+  conClienteDeAgente(cliente, fn, roles.agente);
+
+export const contexto = ({ cliente, usuario }: Quien) => ({ clienteId: cliente, usuarioId: usuario });
+
+/** `n` es el número de prueba; nulo, «pedir otro código». */
+export const pedir = (roles: Roles, quien: Quien, n: number | null): Promise<string> =>
+  comoPersona(roles, quien, (tx) =>
+    pedirCodigo(tx, contexto(quien), llavero, n === null ? null : numeroDePrueba(n), REGLA_DE_PRUEBA),
+  );
+
+export const emitir = (roles: Roles, cliente: string) =>
+  comoAgente(roles, cliente, (tx) =>
+    emitirCodigos(tx, { clienteId: cliente, llavero, llaveDeNumero, regla: REGLA_DE_PRUEBA }),
+  );
+
+export const escribir = (roles: Roles, quien: Quien, solicitud: string, codigo: string) =>
+  comoPersona(roles, quien, (tx) => escribirCodigo(tx, contexto(quien), llavero, solicitud, codigo));
+
+export const evaluar = (roles: Roles, cliente: string) => comoAgente(roles, cliente, evaluarIntentos);
+
+export const estado = (roles: Roles, quien: Quien) => comoPersona(roles, quien, estadoDeAviso);
+
+export const apagar = (roles: Roles, quien: Quien) => comoPersona(roles, quien, apagarAvisos);
+
+export const destinos = (roles: Roles, cliente: string) =>
+  comoAgente(roles, cliente, (tx) => destinosDe(tx, cliente, llavero, { entorno: {} }));
+
+export const despedidas = (roles: Roles, cliente: string) =>
+  comoAgente(roles, cliente, (tx) => despedidasDe(tx, cliente, llavero));
+
+export const cerrar = (roles: Roles, cliente: string, id: string) =>
+  comoAgente(roles, cliente, (tx) => cerrarDespedida(tx, id));
+
+/** Pide y emite: devuelve la solicitud y el código que saldría (nulo si fue un señuelo). */
+export async function pedirYEmitir(roles: Roles, quien: Quien, n: number | null) {
+  const solicitud = await pedir(roles, quien, n);
+  const enviados = await emitir(roles, quien.cliente);
+  return { solicitud, codigo: enviados.find((e) => e.solicitudId === solicitud)?.codigo ?? null };
+}
+
+export async function confirmar(roles: Roles, quien: Quien, n: number | null): Promise<void> {
+  const { solicitud, codigo } = await pedirYEmitir(roles, quien, n);
+  if (codigo === null) throw new Error("No salió el código.");
+  await escribir(roles, quien, solicitud, codigo);
+  await evaluar(roles, quien.cliente);
+}
+
+/** Uno que seguro no es `codigo`. */
+export const otroCodigo = (codigo: string | null): string =>
+  String((Number(codigo ?? "0") + 1) % 1_000_000).padStart(6, "0");
+
+/**
+ * Deja `primero` con su transacción abierta, lanza `segundo`, mira si espera y suelta. Así se ve quién bloquea a quién.
+ */
+export async function cruzar(
+  primero: (sostener: () => Promise<void>) => Promise<unknown>,
+  segundo: () => Promise<unknown>,
+): Promise<boolean> {
+  let soltar!: () => void;
+  let dentro!: () => void;
+  const suelto = new Promise<void>((r) => (soltar = r));
+  const tomado = new Promise<void>((r) => (dentro = r));
+  const uno = primero(async () => {
+    dentro();
+    await suelto;
+  });
+  await tomado;
+  let listo = false;
+  const dos = segundo().then(() => (listo = true));
+  await new Promise((r) => setTimeout(r, 300));
+  const espero = !listo;
+  soltar();
+  await Promise.all([uno, dos]);
+  return espero;
 }
