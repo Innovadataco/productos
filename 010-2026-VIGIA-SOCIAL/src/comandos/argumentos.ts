@@ -1,5 +1,6 @@
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import type { DatosDeAlta } from "./alta";
+import type { DatosDeCarga } from "./aviso/cargar";
 import type { DatosDeAcceso } from "./cuenta/acceso";
 import type { DatosDeAltaAdmin } from "./cuenta/alta-admin";
 import type { DatosDeBajaDeCuenta } from "./cuenta/baja";
@@ -21,7 +22,8 @@ export const USO = `Uso:
   llaves --correo <correo> --operador <correo>
   revocar-llaves --correo <correo> --operador <correo> (--llave <id> | --todas)
   baja-cuenta --correo <correo> --operador <correo>
-  purgar --operador <correo>`;
+  purgar --operador <correo>
+  aviso-cargar --cliente <id> --correo <correo> --operador <correo>   (el número se pide aparte)`;
 
 export type Orden =
   | { comando: "alta"; datos: DatosDeAlta }
@@ -33,7 +35,8 @@ export type Orden =
   | { comando: "llaves"; datos: DatosDeLlaves }
   | { comando: "revocar-llaves"; datos: DatosDeRevocacion }
   | { comando: "baja-cuenta"; datos: DatosDeBajaDeCuenta }
-  | { comando: "purgar"; datos: DatosDePurga };
+  | { comando: "purgar"; datos: DatosDePurga }
+  | { comando: "aviso-cargar"; datos: DatosDeCarga };
 
 const CUENTA = { correo: { type: "string" }, operador: { type: "string" } } as const;
 
@@ -113,8 +116,16 @@ function ordenDeCuenta(comando: string | undefined, resto: string[]): Orden | un
   return operador === undefined ? undefined : { comando, datos: { correo, operador } };
 }
 
+function ordenDeAviso(comando: string | undefined, resto: string[]): Orden | undefined {
+  if (comando !== "aviso-cargar") return undefined;
+  const { cliente, correo, operador } = valores(resto, { ...CUENTA, cliente: { type: "string" } });
+  if (typeof cliente !== "string" || typeof correo !== "string" || typeof operador !== "string") return undefined;
+  return { comando, datos: { clienteId: cliente, correo, operador } };
+}
+
 export function leerArgumentos([comando, ...resto]: string[]): Orden {
-  const orden = ordenDeCliente(comando, resto) ?? ordenDeX(comando, resto) ?? ordenDeCuenta(comando, resto);
+  const orden = ordenDeCliente(comando, resto) ?? ordenDeX(comando, resto) ?? ordenDeCuenta(comando, resto)
+    ?? ordenDeAviso(comando, resto);
   if (!orden) throw new ErrorComando(USO);
   return orden;
 }

@@ -3,10 +3,12 @@
  * no romperla. `cuenta:acceso` escribe su propio texto.
  */
 import { setTimeout as pausa } from "node:timers/promises";
+import type { ReglaDeNumero } from "@/avisos/numero";
 import type { Llavero } from "@/cifrado/llavero";
 import type { Transaccion } from "@/db/con-cliente";
 import { altaEnTransaccion } from "./alta";
 import type { Orden } from "./argumentos";
+import { cargarAvisoEnTransaccion } from "./aviso/cargar";
 import { darDeBajaCliente, type DepsBajaCliente } from "./baja-cliente";
 import { crearAcceso } from "./cuenta/acceso";
 import { altaAdminEnTransaccion } from "./cuenta/alta-admin";
@@ -22,11 +24,16 @@ import { duenaEnTransaccion } from "./x/duena";
 export const AVISO_DE_ASCENSO =
   "Falta crear el enlace nuevo con cuenta:acceso para que la persona registre su equipo.";
 
+export const AVISO_DE_CARGA = "La persona tiene que aceptarlo y confirmarlo en Vigía.";
+
 type Dependencias = Readonly<{
   env: Record<string, string | undefined>;
   /** Devuelve solo después de confirmar; si no se confirma, lanza. */
   transaccion: <T>(fn: (tx: Transaccion) => Promise<T>) => Promise<T>;
   llavero: () => Llavero;
+  leerNumero: () => Promise<string>;
+  /** Solo las pruebas la cambian: no usan números reales. */
+  regla?: ReglaDeNumero;
   escribir: (texto: string) => unknown;
   avisar: (texto: string) => unknown;
   /** Con lo que la baja espera al agente. */
@@ -63,6 +70,15 @@ async function correr(orden: Exclude<Orden, { comando: "acceso" }>, deps: Depend
       return { resultado: await transaccion((tx) => revocarEnTransaccion(tx, orden.datos)) };
     case "baja-cuenta":
       return { resultado: await transaccion((tx) => bajaDeCuentaEnTransaccion(tx, orden.datos)), aviso: AVISO_DE_BAJA };
+    case "aviso-cargar": {
+      const llavero = deps.llavero();
+      // Antes de abrir la transacción: quien escribe puede tardar.
+      const numero = await deps.leerNumero();
+      const resultado = await transaccion((tx) =>
+        cargarAvisoEnTransaccion(tx, orden.datos, numero, llavero, deps.regla),
+      );
+      return { resultado, aviso: AVISO_DE_CARGA };
+    }
     case "purgar":
       // Una transacción por tanda.
       return { resultado: await purgarCuentas(orden.datos, transaccion) };
