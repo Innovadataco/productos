@@ -1,7 +1,8 @@
 /**
- * Los cuatro ciclos del agente y con qué corre cada uno. Borrar corre siempre; a los otros, si les falta configuración,
- * no se les arranca y se dice cuál falta.
+ * Los cinco ciclos del agente y con qué corre cada uno. Borrar corre siempre; avisar solo necesita la base. Al que le
+ * falte configuración, o la tenga mal puesta, no se le arranca y se dice cuál es.
  */
+import { crearTareaAvisar } from "@/agente/avisar";
 import { crearTareaBorrar } from "@/agente/borrar";
 import { crearCiclo, type Ciclo } from "@/agente/ciclo";
 import { crearTareaClasificar } from "@/agente/clasificar";
@@ -129,5 +130,6 @@ export function crearCiclos(d: DepsCiclos): readonly Ciclo[] {
     ...ciclo("leer", CADA_VISTAZO_MS, tareaLeer),
     ...ciclo("clasificar", CADA_VISTAZO_MS, tareaClasificar),
     ...ciclo("conexiones", CADA_VISTAZO_MS, tareaConexiones),
+    ...ciclo("avisar", CADA_MINUTO_MS, crearTareaAvisar),
   ];
 }

@@ -18,6 +18,10 @@ const VENTANA_MINIMA_MIN = 15;
 const DIAS_DE_CLASIFICACION = 90;
 const DIAS_MINIMOS_DE_CLASIFICACION = 7;
 const DIAS_MAXIMOS_DE_CLASIFICACION = 365;
+// Los dos de los avisos: la base repite el rango.
+const CIERRE_DE_PICO_MIN = 6 * MINUTOS_POR_HORA;
+const AVISO_MINIMO_MIN = MINUTOS_POR_HORA;
+const AVISO_MAXIMO_MIN = MINUTOS_POR_HORA * HORAS_POR_DIA;
 
 /** `O` es la omisión: la del valor, salvo en los que no tienen (`undefined`, o `null` = sin configurar). */
 export interface Parametro<T, O extends T | null | undefined = T> {
@@ -155,6 +159,21 @@ export const CATALOGO = Object.freeze({
     // Son de cada cliente: un texto de la variable no pasa `validar` y el error se ve.
     desdeTexto: (texto: string): unknown => texto,
   } satisfies Parametro<readonly string[], null>,
+  // De los avisos: solo del entorno, porque con una fila escrita por la web se podrían callar.
+  aviso_cierre_pico_min: {
+    descripcion: "Minutos sin alerta tras los que un pico se cierra, se sepa o no el nivel.",
+    omision: CIERRE_DE_PICO_MIN,
+    variable: "VIGIA_AVISO_CIERRE_PICO_MIN",
+    soloEntorno: true,
+    ...entero(AVISO_MINIMO_MIN, AVISO_MAXIMO_MIN),
+  } satisfies Parametro<number>,
+  aviso_calma_min: {
+    descripcion: "Minutos sin alerta para que la calma cierre un pico.",
+    omision: AVISO_MINIMO_MIN,
+    variable: "VIGIA_AVISO_CALMA_MIN",
+    soloEntorno: true,
+    ...entero(AVISO_MINIMO_MIN, AVISO_MAXIMO_MIN),
+  } satisfies Parametro<number>,
 });
 
 export type ClaveParametro = keyof typeof CATALOGO;

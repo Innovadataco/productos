@@ -1,5 +1,5 @@
 /**
- * El montaje del agente: la conexión con X, los cuatro ciclos y el apagado. Todo lo que sale fuera del equipo o mira el
+ * El montaje del agente: la conexión con X, los cinco ciclos y el apagado. Todo lo que sale fuera del equipo o mira el
  * reloj se puede inyectar; por omisión, lo de verdad. No comprueba la base ni la desconecta: eso es de quien arranca el
  * proceso.
  */

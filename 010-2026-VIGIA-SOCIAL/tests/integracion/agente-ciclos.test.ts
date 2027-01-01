@@ -122,6 +122,7 @@ test("lee, encola, clasifica con su contexto y borra; el cliente sin configurar 
   const [total] = await arranque.$queryRaw<Array<{ cantidad: number }>>`
     SELECT cantidad::int FROM analisis_total_dia WHERE cliente_id = ${CLIENTE_B}::text::uuid AND estado = 'vencida'`;
   expect(total?.cantidad).toBe(1);
+  expect([...primero.lineas, ...m.lineas].join("")).not.toMatch(/al avisar|"ciclo apagado"/);
   expect(m.peticiones.join("")).not.toContain("cuenta_ejemplo");
   expect([...primero.lineas, ...m.lineas].join("")).not.toMatch(new RegExp(`zarzaparrilla|cuenta_ejemplo|${TOKEN}`));
 }, 50_000);

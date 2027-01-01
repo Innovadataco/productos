@@ -45,7 +45,7 @@ export const ponerRecorrido = (db: PrismaClient, cliente: string, iniciadoEn: Da
 
 /** La autorización confirmada de esa cuenta, en lugar de la que hubiera. Sin los pasos: los disparadores no corren. */
 export async function conectarX(
-  db: PrismaClient, cliente: string, xId = CUENTA_X, esDuena = true, cuentaFija = xId,
+  db: PrismaClient, cliente: string, xId = CUENTA_X, esDuena = true, cuentaFija = xId, id = AUTORIZACION_X,
 ): Promise<void> {
   await db.$transaction([
     db.$executeRawUnsafe("SET LOCAL session_replication_role = replica"),
@@ -55,14 +55,15 @@ export async function conectarX(
       VALUES (${cliente}::text::uuid, ${cuentaFija}, ${esDuena}::boolean, CASE WHEN ${esDuena}::boolean THEN now() END)`,
     db.$executeRawUnsafe(`INSERT INTO x_autorizacion (id, cliente_id, iniciada_por, creada_en, orden, estado, confirmada_en,
         cuenta_x_id, cuenta_usuario, cuenta_nombre, permiso_sobre, llave_version, permisos, acceso_vence_en, acceso_emitido_en)
-      VALUES ('${AUTORIZACION_X}', '${cliente}', '${USUARIO}', now(), 1, 'vigente', now(),
+      VALUES ('${id}', '${cliente}', '${USUARIO}', now(), 1, 'vigente', now(),
         '${xId}', 'inventada', 'Inventada', ${CON_PERMISO})`),
   ]);
 }
 
 /** X conectada, temas, nombres, ciclo de cobro con su gasto previo y la última lectura hace un minuto. */
-export async function dejarListo(db: PrismaClient, cliente: string): Promise<void> {
-  await conectarX(db, cliente);
+/** Con dos clientes a la vez, cada autorización lleva su id. */
+export async function dejarListo(db: PrismaClient, cliente: string, autorizacion = AUTORIZACION_X): Promise<void> {
+  await conectarX(db, cliente, CUENTA_X, true, CUENTA_X, autorizacion);
   await ponerJson(db, cliente, "temas", [AGUA, PUENTE]);
   await db.$executeRawUnsafe(altaDePersona(cliente, USUARIO));
   await db.$executeRaw`
