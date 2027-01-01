@@ -28,8 +28,8 @@ function cuantosControles(nombre: NombreVitrina, conCampo: boolean): number {
 }
 /** El aviso de desarrollo de Next tapa una esquina de la ventana y no es parte de la pantalla. */
 const SIN_AVISO_DE_DESARROLLO = "nextjs-portal { display: none !important; }";
-/** Centro (0,285 del alto) más radio (0,33 del ancho) de la esfera a 375x812: ver esfera/parametros.ts. */
-const BASE_DE_LA_ESFERA = 0.285 * CELULAR.height + 0.33 * CELULAR.width;
+/** A 375x812, lo que el texto nunca le quita a la esfera: 10rem, ver `.hueco` en ahora.module.css. */
+const SITIO_MINIMO_DE_LA_ESFERA = 160;
 const LETRA_AL_200 = "html { font-size: 32px; }";
 /** El lienzo sin montar mide esto: cuando cambia, React ya conectó la pantalla y la esfera. */
 const ANCHO_DE_UN_LIENZO_SIN_MONTAR = 300;
@@ -102,6 +102,7 @@ function sobreLosPuntos(page: Page) {
 
 const pausa = (page: Page) => page.locator("button[data-pausa]");
 const desplazable = (page: Page) => page.locator("[data-desplazable]");
+const hueco = (page: Page) => page.locator("[data-hueco]");
 const caja = async (objetivo: Locator) => (await objetivo.boundingBox())!;
 
 /** Lo visible que queda debajo del botón de pausa, recortado al área que se desplaza. Debe salir vacío. */
@@ -278,13 +279,16 @@ for (const { estado, conCampo } of CASOS) {
       expect(await desplazable(page).evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0);
     });
 
-    test("a 375x812 el texto empieza por debajo de la esfera", async ({ page }) => {
+    test("a 375x812 el texto empieza por debajo del sitio de la esfera", async ({ page }) => {
       await page.setViewportSize(CELULAR);
       await abrir(page, estado, conCampo);
 
-      const caja = (await vivo(page).boundingBox())!;
+      const sitio = await caja(hueco(page));
+      const texto = await caja(vivo(page));
 
-      expect(caja.y).toBeGreaterThanOrEqual(BASE_DE_LA_ESFERA);
+      // Los puntos dibujados los mira ahora-esfera.spec.ts, en los casos que más aprietan.
+      expect(sitio.height).toBeGreaterThanOrEqual(SITIO_MINIMO_DE_LA_ESFERA);
+      expect(texto.y).toBeGreaterThanOrEqual(sitio.y + sitio.height);
     });
 
     test("no muestra barra, partes que no existen ni un control de la hora", async ({ page }) => {

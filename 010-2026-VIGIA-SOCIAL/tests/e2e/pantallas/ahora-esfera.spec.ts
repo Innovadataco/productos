@@ -60,6 +60,17 @@ async function bordeMasClaro(page: Page, y: number) {
   }, foto);
 }
 
+/** La esfera se ve, cabe en su sitio, y el texto empieza donde ese sitio termina. */
+async function esperarEsferaEntera(page: Page) {
+  const vista = await esfera(page);
+  expect(vista.cuantos).toBeGreaterThan(200);
+  expect(vista.dentro).toBeGreaterThan(0.9);
+  expect(vista.alto).toBeGreaterThan(40);
+  expect(vista.texto).toBeGreaterThanOrEqual(vista.piso - 0.5);
+  expect(vista.fondo).toBe("rgb(9, 9, 13)");
+  expect(await bordeMasClaro(page, vista.piso)).toBeLessThan(40);
+}
+
 for (const tamano of TAMANOS) {
   for (const nivel of ["calma", "alerta"]) {
     for (const larga of [false, true]) {
@@ -70,17 +81,22 @@ for (const tamano of TAMANOS) {
           await page.setViewportSize(tamano);
           await abrir(page, nivel, larga);
 
-          const vista = await esfera(page);
-          expect(vista.cuantos).toBeGreaterThan(200);
-          expect(vista.dentro).toBeGreaterThan(0.9);
-          expect(vista.alto).toBeGreaterThan(40);
-          expect(vista.texto).toBeGreaterThanOrEqual(vista.piso - 0.5);
-          expect(vista.fondo).toBe("rgb(9, 9, 13)");
-          expect(await bordeMasClaro(page, vista.piso)).toBeLessThan(40);
+          await esperarEsferaEntera(page);
         });
       }
     }
   }
+}
+
+/** Uno de los ejemplos que menos sitio le dejan a la esfera en un celular de este tamaño. */
+for (const reducido of [false, true]) {
+  test(`a 375x812 con cifras grandes${reducido ? ", sin movimiento" : ""}: la esfera se ve entera y nunca bajo el texto`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: reducido ? "reduce" : "no-preference" });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await abrir(page, "cifras-grandes", false);
+
+    await esperarEsferaEntera(page);
+  });
 }
 
 test("a 320x454 en alerta, la primera pregunta se ve entera sin desplazar", async ({ page }) => {
