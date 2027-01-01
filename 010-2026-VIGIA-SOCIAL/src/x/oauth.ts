@@ -37,6 +37,8 @@ export interface ResultadoRetiro {
 }
 
 type Operacion = "canje" | "renovacion";
+/** X no retira un token si no se le dice de qué clase es, aunque el RFC 7009 lo deje opcional. */
+type Pista = "refresh_token" | "access_token";
 type Tokens = { readonly acceso?: Secreto; readonly renovacion?: Secreto };
 
 // Un año de sobra: un número mayor daría una fecha sin sentido.
@@ -50,19 +52,19 @@ const cabe = (token: Secreto): boolean =>
 async function intentarRetiro(
   app: CredencialesX,
   token: Secreto,
+  pista: Pista,
   d: DependenciasX,
   a: AjustesX,
   alSalir: () => void,
 ): Promise<boolean> {
-  const cuerpo = new URLSearchParams({ token: token.revelar() });
+  const cuerpo = new URLSearchParams({ token: token.revelar(), token_type_hint: pista });
   for (let numero = 1; ; numero += 1) {
     const intento = await enviarOAuth(d, "/2/oauth2/revoke", cuerpo, app, a);
     if (intento.clase !== "no_salio") alSalir();
-    // Un 2xx que no se lee también es un retiro hecho.
-    if (intento.clase === "ilegible") return true;
-    // `revoked: false` se toma como no retirado; el formato de esa respuesta está por verificar.
+    // Solo cuenta lo que X dice con todas las letras. Un 2xx ilegible o sin el campo es «no se sabe».
+    if (intento.clase === "ilegible") return false;
     if (intento.clase === "respuesta" && intento.estado < 300) {
-      return (intento.cuerpo as { revoked?: unknown } | null | undefined)?.revoked !== false;
+      return (intento.cuerpo as { revoked?: unknown } | null | undefined)?.revoked === true;
     }
     const decision = decidir(intento, numero, d.ahora(), d.azar(), a);
     if (decision.accion === "fallar") return false;
@@ -74,12 +76,13 @@ async function intentarRetiro(
 async function retirarUno(
   app: CredencialesX,
   token: Secreto,
+  pista: Pista,
   d: DependenciasX,
   a: AjustesX,
   alSalir: () => void = () => {},
 ): Promise<boolean> {
   try {
-    return await intentarRetiro(app, token, d, a, alSalir);
+    return await intentarRetiro(app, token, pista, d, a, alSalir);
   } catch {
     return false;
   }
@@ -94,18 +97,19 @@ export async function retirar(
 ): Promise<ResultadoRetiro> {
   const a = resolverAjustes(ajustes);
   let enviado = false;
-  const renovacion = await retirarUno(app, tokens.renovacion, d, a, () => {
+  const renovacion = await retirarUno(app, tokens.renovacion, "refresh_token", d, a, () => {
     enviado = true;
   });
-  const acceso = await retirarUno(app, tokens.acceso, d, a);
+  const acceso = await retirarUno(app, tokens.acceso, "access_token", d, a);
   return Object.freeze({ acceso, renovacion, enviado });
 }
 
 /** `true` solo si había algo que retirar y X confirmó todo. */
 async function retirarLlegados(app: CredencialesX, t: Tokens, d: DependenciasX, a: AjustesX): Promise<boolean> {
   const hechos: boolean[] = [];
-  for (const token of [t.renovacion, t.acceso]) {
-    if (token) hechos.push(await retirarUno(app, token, d, a));
+  const llegados = [[t.renovacion, "refresh_token"], [t.acceso, "access_token"]] as const;
+  for (const [token, pista] of llegados) {
+    if (token) hechos.push(await retirarUno(app, token, pista, d, a));
   }
   return hechos.length > 0 && hechos.every(Boolean);
 }

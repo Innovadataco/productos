@@ -75,6 +75,7 @@ describe("renovar con respuesta incompleta o redirigida", () => {
     expect(error).toBeInstanceOf(errores.ErrorXRenovacionIncompleta);
     expect((error as errores.ErrorXRenovacionIncompleta).retirados).toBe(true);
     expect(x.retirados()).toEqual(esperados);
+    expect(x.pistas()).toEqual(["refresh_token", "access_token"]);
     expect(x.rechazadas).toEqual([]);
   });
 
@@ -112,8 +113,22 @@ describe("retirar", () => {
     expect(x.peticiones).toHaveLength(2);
   });
 
-  test("un 200 que dice revoked: false no es un retiro", async () => {
-    const x = montar({ cuerpo: { revoked: false } }, revocado);
+  test("cada envío dice a X qué clase de token es: sin ese campo X no lo retira", async () => {
+    const x = montar(revocado, revocado);
+    await retirar(APP, PREVIA, x.d);
+    expect(x.peticiones.map((p) => [...(p.cuerpo ?? [])])).toEqual([
+      [["token", "renovacion-vieja"], ["token_type_hint", "refresh_token"], ["client_id", "app-inventada"]],
+      [["token", "acceso-viejo"], ["token_type_hint", "access_token"], ["client_id", "app-inventada"]],
+    ]);
+  });
+
+  test.each<[string, Paso]>([
+    ["dice revoked: false", { cuerpo: { revoked: false } }],
+    ["no trae revoked", { cuerpo: {} }],
+    ["trae revoked sin ser booleano", { cuerpo: { revoked: "true" } }],
+    ["no se lee", { texto: "<html>" }],
+  ])("un 200 que %s no es un retiro", async (_, paso) => {
+    const x = montar(paso, revocado);
     expect(await retirar(APP, PREVIA, x.d)).toMatchObject({ renovacion: false, acceso: true });
     expect(x.peticiones).toHaveLength(2);
   });
@@ -132,7 +147,7 @@ describe("retirar", () => {
   });
 
   test("reintenta lo pasajero, esperando entre intentos", async () => {
-    const x = montar({ estado: 503 }, { corte: "ECONNRESET" }, revocado, { texto: "" });
+    const x = montar({ estado: 503 }, { corte: "ECONNRESET" }, revocado, revocado);
     expect(await retirar(APP, PREVIA, x.d)).toMatchObject({ acceso: true, renovacion: true });
     expect(x.peticiones).toHaveLength(4);
     expect(x.esperas).toHaveLength(2);
