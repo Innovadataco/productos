@@ -1,6 +1,6 @@
 /** La purga de avisos: sin cliente activo ni llaves, sin esperar a nadie. Con el rol real del agente. Datos inventados. */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { pedirCodigo } from "@/avisos/web";
+import { escribirCodigo, pedirCodigo } from "@/avisos/web";
 import { purgarAvisos } from "@/db/con-cliente";
 import {
   A, B, comoPersona, conectarRoles, contar, contexto, cruzar, DOBLE, DOBLE_EN_A, escribir, forzar, HUELLA, llavero, OTRA,
@@ -151,7 +151,6 @@ describe("no espera a nadie: lo tomado se deja", () => {
       emitida_en = now() - interval '25 hours', vence_en = now() - interval '25 hours' + interval '10 minutes'`);
     const espero = await cruzar(
       (sostener) => comoPersona(roles, DOBLE_EN_A, async (tx) => {
-        const { escribirCodigo } = await import("@/avisos/web");
         await escribirCodigo(tx, contexto(DOBLE_EN_A), llavero, pedida.solicitud, "000000");
         await sostener();
       }),
@@ -165,7 +164,7 @@ describe("no espera a nadie: lo tomado se deja", () => {
   });
 });
 
-test("confirmar un cambio de número no necesita que nada esté libre de la purga: se cruzan sin esperarse", async () => {
+test("con la web pidiendo un código a medias, la purga no la espera", async () => {
   await forzar(roles.arranque, despedida(10, "25 hours"));
   const espero = await cruzar(
     (sostener) => comoPersona(roles, DOBLE_EN_A, async (tx) => {
