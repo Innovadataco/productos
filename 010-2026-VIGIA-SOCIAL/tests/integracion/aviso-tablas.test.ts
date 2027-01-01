@@ -2,7 +2,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
-  A, ADMIN, AJENA, B, comoRol, DOBLE, DOBLE_EN_A, filasDe, HUELLA, OTRA, type Quien, sembrarAvisos, SOBRE, uuid,
+  A, ADMIN, AJENA, B, comoRol, DOBLE, DOBLE_EN_A, filasDe, forzar, HUELLA, OTRA, type Quien, sembrarAvisos, SOBRE, uuid,
 } from "./apoyo/avisos";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -244,10 +244,30 @@ describe("la solicitud", () => {
     });
   });
 
-  test("una aceptación anterior no sirve: cada solicitud lleva la suya", async () => {
-    const vieja = filasDe(DOBLE_EN_A, 1)[0]!.replace("now())", "now() - interval '1 second')");
-    await comoWeb([vieja], async (tx) => {
-      expect((await intentar(tx, pedir(uuid(8), uuid(101)))).error).toMatch(/aceptación nueva/);
+  // Por la transacción y no por la hora: el reloj del servidor puede retroceder.
+  test.each(["- interval '1 hour'", "+ interval '1 hour'"])(
+    "una aceptación de otra transacción no sirve, diga la hora que diga (now() %s)", async (cuando) => {
+      const vieja = filasDe(DOBLE_EN_A, 1)[0]!.replace("now())", `now() ${cuando})`);
+      expect(vieja).toContain(cuando);
+      await forzar(arranque, vieja);
+      try {
+        await comoWeb([], async (tx) => {
+          expect((await intentar(tx, pedir(uuid(8), uuid(101)))).error).toMatch(/aceptación nueva/);
+        });
+      } finally {
+        await forzar(arranque, "DELETE FROM aviso_aceptacion");
+      }
+    });
+
+  test("la de esta transacción sirve aunque su hora quede antes del inicio", async () => {
+    await comoWeb([], async (tx) => {
+      await tx.$executeRawUnsafe(aceptar(uuid(9)));
+      await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
+      await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica");
+      expect(await tx.$executeRawUnsafe("UPDATE aviso_aceptacion SET aceptada_en = now() - interval '150 milliseconds'")).toBe(1);
+      await tx.$executeRawUnsafe("SET LOCAL session_replication_role = origin");
+      await pasarARol(tx, "vs010_app", DOBLE_EN_A);
+      expect(await intentar(tx, pedir(uuid(8), uuid(9)))).toEqual({ filas: 1, error: "" });
     });
   });
 

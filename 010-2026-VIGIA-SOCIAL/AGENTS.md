@@ -632,7 +632,7 @@ Migración 0060. Envía lo que hay en la cola y los códigos. **Hoy solo por un 
 - Quien cambia de número no recibe en el nuevo lo que ya salió al anterior.
 - Dar de baja a un cliente o a una persona borra lo que había gastado de los topes, el del cliente incluido: ese cupo se vuelve a abrir.
 - Las llaves de un cliente quedan en memoria mientras dura su pasada, también mientras responde el canal; no se guardan entre pasadas.
-- El canal simulado gasta los mismos topes y deja filas en «enviado». El PR del canal real tiene que separarlos por canal y atrapar lo que ese canal lance al cortarlo por plazo.
+- El canal simulado gasta los mismos topes y deja filas en «enviado». El PR del canal real tiene que separarlos por canal, atrapar lo que ese canal lance al cortarlo por plazo y cubrir a quien confirma otro número mientras el anterior falla en vuelo: hoy a ese número no le saldría esa alerta.
 
 ## Despliegue
 Con la 0055 y el filtro de lo vencido en «Ahora», este orden exacto: **1)** agente detenido, **2)** migrar, **3)** aplicar `prisma/privilegios.sql` y **4)** después, el código nuevo. Sin el permiso de `vence_en` en `analisis_mencion` para la web, «Ahora» falla entera.

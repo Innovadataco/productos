@@ -769,6 +769,78 @@ $$;
 REVOKE ALL ON FUNCTION vs010_aviso_despedida_resultado(uuid, integer, text, boolean) FROM PUBLIC;
 
 -- ---------------------------------------------------------------------------------------------------------------------
+-- La de 0058 con un solo cambio: cómo se sabe que la aceptación es nueva.
+CREATE OR REPLACE FUNCTION vs010_aviso_solicitud_cuida() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+DECLARE
+  -- Lo mismo que dura un número cargado y no aceptado: ver la purga.
+  c_sin_confirmar constant interval := interval '30 days';
+  v_estado text;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF ROW(NEW.id, NEW.cliente_id, NEW.usuario_id, NEW.aceptacion_id)
+         IS DISTINCT FROM ROW(OLD.id, OLD.cliente_id, OLD.usuario_id, OLD.aceptacion_id)
+       OR (NEW.numero_sobre IS DISTINCT FROM OLD.numero_sobre AND NEW.numero_sobre IS NOT NULL) THEN
+      RAISE EXCEPTION 'vs010: ese dato de la solicitud no cambia' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  PERFORM 1 FROM public.usuario AS u WHERE u.id = NEW.usuario_id AND u.estado = 'activo' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'vs010: esa persona no está activa' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM 1 FROM public.cliente AS c WHERE c.id = NEW.cliente_id AND c.estado = 'activo' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'vs010: ese cliente no está activo' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  NEW.restantes := 5;
+  NEW.pedida_en := pg_catalog.clock_timestamp();
+  NEW.numero_huella := NULL;
+  NEW.codigo_huella := NULL;
+  NEW.emitida_en := NULL;
+  NEW.vence_en := NULL;
+  NEW.numero_desde := NEW.pedida_en;
+  IF session_user = 'vs010_migrador' THEN
+    -- La carga el comando: la persona todavía no ha aceptado nada.
+    NEW.estado := 'por_aceptar';
+    NEW.aceptacion_id := NULL;
+  ELSE
+    NEW.estado := 'pedida';
+    -- Una aceptación de antes no vale: lo apagado no revive. Es de ahora si la escribió esta misma transacción; por la
+    -- hora, un reloj que retrocede rechazaba una buena. Escrita dentro de un SAVEPOINT no vale: quien pide no los usa.
+    IF NOT EXISTS (SELECT 1 FROM public.aviso_aceptacion AS a
+                   WHERE a.id = NEW.aceptacion_id AND a.xmin = pg_catalog.pg_current_xact_id()::xid) THEN
+      RAISE EXCEPTION 'vs010: cada solicitud lleva una aceptación nueva' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+
+  -- «Pedir otro código»: sin número, vale el de la última, con su fecha. Si se confirmó, empieza de nuevo.
+  IF NEW.numero_sobre IS NULL THEN
+    SELECT s.numero_sobre, s.llave_version, s.ultimos, s.numero_desde, s.estado
+    INTO NEW.numero_sobre, NEW.llave_version, NEW.ultimos, NEW.numero_desde, v_estado
+    FROM public.aviso_solicitud AS s
+    WHERE s.cliente_id = NEW.cliente_id AND s.usuario_id = NEW.usuario_id
+    ORDER BY s.pedida_en DESC LIMIT 1;
+    IF v_estado = 'confirmada' THEN NEW.numero_desde := NEW.pedida_en; END IF;
+    IF NEW.numero_sobre IS NULL OR coalesce(NEW.numero_desde < NEW.pedida_en - c_sin_confirmar, true) THEN
+      RAISE EXCEPTION 'vs010:aviso_sin_numero: no hay un número anterior' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+
+  -- La abierta deja de valer y no conserva el número.
+  UPDATE public.aviso_solicitud AS s SET estado = 'anulada', numero_sobre = NULL, llave_version = NULL,
+    numero_huella = NULL, codigo_huella = NULL
+  WHERE s.cliente_id = NEW.cliente_id AND s.usuario_id = NEW.usuario_id
+    AND s.estado IN ('por_aceptar', 'pedida', 'enviada');
+  RETURN NEW;
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
 -- El tope de cinco sin revisar es de la persona, pero tomar solo la solicitud nueva dejaba pasar dos altas a la vez
 -- sobre dos solicitudes. Antes del alta se toma la persona: en el orden de las bajas y de apagar (persona y después
 -- solicitudes), así no se cruza. Tomarla después del alta sí se cruzaría. Emitir y evaluar la saltan.

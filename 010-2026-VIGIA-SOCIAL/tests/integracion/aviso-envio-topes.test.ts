@@ -198,6 +198,20 @@ describe("«Hoy ya no le enviaré más mensajes»", () => {
     expect(await enviar(roles, DOBLE_EN_A, aviso, "enviado", { alerta: 1 })).toMatchObject({ intento: 3, dice_tope: "unica" });
   });
 
+  test("cambiar de número a mitad no da otra repetición", async () => {
+    await destinosPara(roles, DOBLE_EN_A);
+    const aviso = await alerta(roles);
+    await enviar(roles, DOBLE_EN_A, aviso, "incierto", { alerta: 1 });
+    await pasar(roles, "2 minutes");
+    expect(await cerrar(roles, A.id, await tomar(roles, DOBLE_EN_A, aviso, { alerta: 1 }), "fallo", true)).toBe(true);
+    // Un número nuevo empieza de cero: la repetición pendiente le sale a ese, y ahí se acaba.
+    await pasar(roles, "1 minute");
+    await forzar(roles.arranque, "UPDATE aviso_destino SET confirmado_en = clock_timestamp()");
+    await enviar(roles, DOBLE_EN_A, aviso, "incierto", { alerta: 1 });
+    await pasar(roles, "2 minutes");
+    expect(await tomar(roles, DOBLE_EN_A, aviso, { alerta: 1 })).toMatchObject(TOPE);
+  });
+
   test("la repetición de un incierto que no la dijo respeta el tope", async () => {
     await destinosPara(roles, DOBLE_EN_A);
     const aviso = await alerta(roles);
