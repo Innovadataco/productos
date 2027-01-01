@@ -52,7 +52,7 @@ const SIN_LLAVE = [
 ] as const;
 
 describe.each(SIN_LLAVE)("cuando %s", (_, llavero, llaves) => {
-  test("códigos: la purga queda confirmada y la solicitud sigue pedida", async () => {
+  test("códigos: atender queda confirmado y la solicitud sigue pedida", async () => {
     const base = crearBase([...llaves]);
     const avisos: string[] = [];
     const salen = await emitirCodigos({
@@ -60,9 +60,9 @@ describe.each(SIN_LLAVE)("cuando %s", (_, llavero, llaves) => {
       registrar: (evento) => void avisos.push(evento),
     });
     expect(salen).toEqual([]);
-    const purga = base.transacciones.find((t) => t.sql.some((s) => s.includes("vs010_aviso_por_atender")))!;
-    expect(purga.confirmada).toBe(true);
-    expect(purga.sql.some((s) => s.includes("llave_cliente"))).toBe(false);
+    const atendida = base.transacciones.find((t) => t.sql.some((s) => s.includes("vs010_aviso_por_atender")))!;
+    expect(atendida.confirmada).toBe(true);
+    expect(atendida.sql.some((s) => s.includes("llave_cliente"))).toBe(false);
     expect(base.todo().some((s) => s.includes("vs010_aviso_emitir"))).toBe(false);
     expect(avisos).toEqual(["aviso_llave_no_disponible"]);
   });

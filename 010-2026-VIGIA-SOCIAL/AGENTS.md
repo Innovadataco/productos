@@ -514,8 +514,8 @@ Repetirla no reenvía lo que X ya confirmó; lo no confirmado se vuelve a intent
 Migraciones 0054 y 0058. Guarda el número de cada persona por cliente y confirma que es suyo. **Todavía no envía nada:** la cola, el ciclo del agente, WhatsApp y la pantalla son otros PR.
 
 - **El número** solo existe cifrado con la llave del cliente. La web lo escribe y no lo vuelve a leer: ve los dos últimos dígitos. Hoy solo celulares de Colombia (`src/avisos/numero.ts`). Las pruebas usan el prefijo `+999`, que no es de ningún país.
-- **Tablas:** `aviso_aceptacion` (texto, versión y hora que pone la base), `aviso_solicitud` y `aviso_intento` (número sin confirmar y código), `aviso_destino` (solo lo confirmado), `aviso_despedida` (número anterior) `aviso_tope` (huellas para los topes, sin cliente ni persona) y `aviso_candado` (la fila que se toma para contarlos). El agente no tiene ninguna: entra por funciones, sobre su cliente activo.
-- **Intentos:** a lo más 5 sin revisar por solicitud (el alta se rechaza) y 200 evaluados por pasada. Lo saltado no cuenta para los 200.
+- **Tablas:** `aviso_aceptacion` (texto, versión y hora que pone la base), `aviso_solicitud` y `aviso_intento` (número sin confirmar y código), `aviso_destino` (solo lo confirmado), `aviso_despedida` (número anterior), `aviso_tope` (huellas para los topes, sin cliente ni persona) y `aviso_candado` (la fila que se toma para contarlos). El agente no tiene ninguna: entra por funciones, sobre su cliente activo.
+- **Intentos:** a lo más 5 sin revisar por persona y cliente (el alta se rechaza) y 200 evaluados por pasada. Lo saltado no cuenta para los 200.
 - **Sin clave:** si la maestra no está comprobada o la llave del cliente está dañada, las solicitudes siguen `pedida`, sin gastar intento ni dejar señuelo, y pedir destinos falla (nunca responde vacío). Pedir despedidas marca las que habría entregado, lo registra y devuelve vacío: si lanzara, se perderían las marcas.
 - **Quien conecte `emitirCodigos`, `destinosDe` y `despedidasDe`** (hoy no las llama ningún ciclo) pide el llavero al vigilante en cada uso, sin guardarlo, y limita el aviso de llave no disponible a una vez por hora.
 - **Transacciones:** `emitirCodigos` abre las suyas (atender, las llaves y cada código, cada una en la suya). La purga va en la suya.
@@ -525,10 +525,10 @@ Migraciones 0054 y 0058. Guarda el número de cada persona por cliente y confirm
 - **Código:** 6 números, 10 minutos, un uso, 5 intentos. La web no recibe veredicto: lo evalúa el agente. Por persona, en todos sus clientes, 5 solicitudes o 10 fallos por hora, y 10 códigos en 24 h, señuelos incluidos (queda en «muchos»). Nada de esto toca lo ya confirmado: sigue siendo destino. En 24 h: 20 códigos por cliente, 5 códigos o 15 fallos por número y 100 en total; sobre esos topes queda un señuelo, igual a la vista, que no sale ni abre.
 - **Aceptación:** cada solicitud lleva la suya; no se cambia. Apagar la conserva. **Solo la borra la baja** de la persona o del cliente.
 - **Apagar** vale en todos sus clientes y responde siempre igual. Exige un cliente activo en el que la persona pueda estar.
-- **Auditoría del cliente:** `AVISOS_APAGADOS` en el cliente desde el que se apagó (tenga o no avisos) y `AVISO_CONFIRMADO` en el de la solicitud, sea encender, cambiar o repetir; actor la persona y sin detalle. En los demás clientes, nada. `AVISO_HORARIO_CAMBIADO` en cada cambio de horario, igual de escueta, escrita por un disparador: la web no la puede omitir ni falsificar. Encender y cambiar se distinguen solo en `auditoria_cuenta`, que ve IDC.
+- **Auditoría del cliente:** `AVISOS_APAGADOS` en el cliente desde el que se apagó (tenga o no avisos) y `AVISO_CONFIRMADO` en el de la solicitud, sea encender, cambiar o repetir; actor la persona y sin detalle. En los demás clientes, nada. `AVISO_HORARIO_CAMBIADO` en cada cambio de horario, igual de escueta, escrita por un disparador: la web no la puede omitir, ni escribirla sin un cambio. Encender y cambiar se distinguen solo en `auditoria_cuenta`, que ve IDC.
 - **Horario:** al menos 4 horas (en la base y en `ponerHorario`) y sin cruzar la medianoche; las franjas más cortas que había pasaron a «a cualquier hora». Aquí solo se guarda y se entrega. La regla que aplicará la cola: a la hora de inicio se manda lo que siga vigente, alerta o corte, con la hora en que empezó; lo que ya pasó no se manda.
 - **Último mensaje al número anterior:** al cambiarlo o apagar, el número viejo confirmado queda en `aviso_despedida`, 24 h como máximo. No sirve para alertas y la web no la ve. Sale uno por número; `vs010_aviso_despedida_cerrar` lo borra en todos los clientes. La baja lo borra sin mensaje. La que no abre (por su sobre o por la llave entera) queda marcada en `no_abre_en` y deja de ir primero: sale la siguiente del mismo número, y las marcadas solo si no queda otra.
-- **Cargar un número:** `npm run aviso:cargar -- --cliente <id> --correo <c> --operador <c>`. El número se pregunta aparte, sin eco (o llega por la entrada estándar); necesita `VIGIA_URL_MIGRADOR` y la clave maestra. Queda por aceptar **30 días**; después la purga lo borra, con sus intentos.
+- **Cargar un número:** `npm run aviso:cargar -- --cliente <id> --correo <c> --operador <c>`. El número se pregunta aparte, sin eco (o llega por la entrada estándar); necesita `VIGIA_URL_MIGRADOR` y la clave maestra. Queda por aceptar **30 días**; después la purga lo borra, con sus intentos. Pedir otro código no alarga ese plazo: el número conserva su fecha (`numero_desde`) y, pasados 30 días sin confirmarse, hay que escribirlo otra vez; la última solicitud se borra a más tardar dos días después.
 - **Variable:** `VIGIA_LLAVE_AVISO_NUMERO`, solo en el agente, sin omisión.
 
 **Permisos** (la lista exacta la exige `catalogo.test.ts`):
@@ -548,11 +548,14 @@ La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente
 - Quien conozca un número puede agotar sus topes y dejarlo 24 h sin códigos; con 15 fallos deja de servir también un código ya enviado. No sumar los señuelos no lo cierra.
 - Quien vea en un cliente que una persona confirmó, que ya no recibe avisos y que nadie los apagó ahí, puede sospechar que lo hizo desde otra parte. No lo prueba: también se apagan por otras causas.
 - Los señuelos cuentan en los 20 códigos por cliente y día: dos personas juntas todavía pueden agotar el cupo de su cliente.
-- El tope de intentos es por solicitud; no hay tope de solicitudes que la web pueda insertar.
-- Una web comprometida puede atrasar las confirmaciones y los códigos de una persona reteniendo sus filas (un cambio de horario abierto, por ejemplo). Ya no frena a las demás ni a otros clientes.
+- No hay tope de solicitudes que la web pueda insertar: una inundación atrasa la purga, que borra 5.000 filas por tabla y minuto, de la más vieja a la más nueva.
+- Una web comprometida que deje abierta una transacción sobre una solicitud impide que se purgue, con su número, mientras la tenga abierta.
+- Una web comprometida puede atrasar las confirmaciones y los códigos de las personas cuyas filas retenga (un cambio de horario abierto, por ejemplo), una o todas. Las que no retenga, de ese cliente o de otro, siguen.
+- También puede cambiar el horario de cualquier persona, y en la auditoría queda a nombre de ella; y llenar esa auditoría cambiándolo sin parar.
 - Dejar el horario en 4 horas o apagar los avisos calla alertas; queda rastro en la auditoría.
 - El horario no cruza la medianoche: quien duerme de día no puede pedir, por ejemplo, de 20:00 a 06:00.
 - Los otros candados por nombre (`vs010:lectura`, `vs010:analisis`, `vs010:gasto`, `vs010:conexion-x`) los puede retener cualquier rol; van en un PR aparte, antes del primer cliente externo.
+- Retener `vs010:gasto` impide reservar gasto, y no se lee. Retener `vs010:analisis` atrasa unos 5 segundos por lote el borrado del texto vencido, sin impedirlo, y deja sin hacer cuatro cosas: cortar el vínculo de lo ya analizado, pasarlo a totales, encolar lo pendiente y quitar lo olvidado. Con `vs010:lectura` tampoco terminan el olvido de una publicación ni la baja.
 
 ## Avisos: decidir y encolar
 Migración 0055. Decide cuándo hay que avisar y lo deja en cola. **Todavía no envía nada.**
@@ -594,7 +597,7 @@ Con la 0056 el orden es el de «Llaves por cliente»: primero la copia de los co
 3. Aplicar `prisma/privilegios.sql`.
 4. El código nuevo.
 
-Con la 0058: agente detenido, migrar, aplicar `prisma/privilegios.sql` y después el código. El código nuevo sin la 0058 no purga ni marca despedidas.
+Con la 0058: **web y agente detenidos** (rehace la lista de acciones de `auditoria` y cambia tablas que usa la web), migrar, aplicar `prisma/privilegios.sql` y después el código. El código nuevo sin la 0058 no purga ni marca despedidas; con la 0058 y el agente viejo, nadie purga.
 
 ## Límites conocidos
 - **De los parámetros, hasta el PR que configura un cliente:**

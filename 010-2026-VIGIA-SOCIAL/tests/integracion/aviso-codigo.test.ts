@@ -411,7 +411,7 @@ const escribirVarias = async (quien: Quien, solicitud: string, veces: number) =>
   for (let i = 0; i < veces; i += 1) await escribir(roles, quien, solicitud, "000000");
 };
 
-describe("a lo más cinco intentos sin revisar por solicitud", () => {
+describe("a lo más cinco intentos sin revisar por persona y cliente", () => {
   test("el sexto se rechaza; ya revisados, se puede escribir otra vez", async () => {
     const { solicitud } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
     await escribirVarias(DOBLE_EN_A, solicitud, 5);
@@ -419,6 +419,15 @@ describe("a lo más cinco intentos sin revisar por solicitud", () => {
     await evaluar(roles, A.id);
     await escribir(roles, DOBLE_EN_A, solicitud, "000000");
     expect(await contar(roles.arranque, "aviso_intento")).toBe(6);
+  });
+
+  test("pedir otro código no abre cupo; el de la misma persona en otro cliente es aparte", async () => {
+    await escribirVarias(DOBLE_EN_A, await pedir(roles, DOBLE_EN_A, 12), 5);
+    const otra = await pedir(roles, DOBLE_EN_A, null);
+    await expect(escribir(roles, DOBLE_EN_A, otra, "000000")).rejects.toThrow(/aviso_espere/);
+    await escribir(roles, DOBLE_EN_B, await pedir(roles, DOBLE_EN_B, 13), "000000");
+    await evaluar(roles, A.id);
+    await escribir(roles, DOBLE_EN_A, otra, "000000");
   });
 
   test("tampoco entran seis en una sola sentencia", async () => {

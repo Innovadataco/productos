@@ -40,6 +40,99 @@ CREATE POLICY aviso_despedida_migrador_cambio ON aviso_despedida FOR UPDATE TO v
   USING (true) WITH CHECK (true);
 CREATE POLICY aviso_tope_migrador_cambio ON aviso_tope FOR UPDATE TO vs010_migrador USING (true) WITH CHECK (true);
 
+-- Desde cuándo está el número, contado a través de «pedir otro código»: sin esto, copiarlo cada día lo dejaría para
+-- siempre. Lo pone la base.
+ALTER TABLE aviso_solicitud ADD COLUMN numero_desde timestamptz;
+UPDATE aviso_solicitud SET numero_desde = pedida_en;
+CREATE OR REPLACE FUNCTION vs010_aviso_solicitud_cuida() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+DECLARE
+  -- Lo mismo que dura un número cargado y no aceptado: ver la purga.
+  c_sin_confirmar constant interval := interval '30 days';
+  v_estado text;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF ROW(NEW.id, NEW.cliente_id, NEW.usuario_id, NEW.aceptacion_id)
+         IS DISTINCT FROM ROW(OLD.id, OLD.cliente_id, OLD.usuario_id, OLD.aceptacion_id)
+       OR (NEW.numero_sobre IS DISTINCT FROM OLD.numero_sobre AND NEW.numero_sobre IS NOT NULL) THEN
+      RAISE EXCEPTION 'vs010: ese dato de la solicitud no cambia' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  PERFORM 1 FROM public.usuario AS u WHERE u.id = NEW.usuario_id AND u.estado = 'activo' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'vs010: esa persona no está activa' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM 1 FROM public.cliente AS c WHERE c.id = NEW.cliente_id AND c.estado = 'activo' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'vs010: ese cliente no está activo' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  NEW.restantes := 5;
+  NEW.pedida_en := pg_catalog.clock_timestamp();
+  NEW.numero_huella := NULL;
+  NEW.codigo_huella := NULL;
+  NEW.emitida_en := NULL;
+  NEW.vence_en := NULL;
+  NEW.numero_desde := NEW.pedida_en;
+  IF session_user = 'vs010_migrador' THEN
+    -- La carga el comando: la persona todavía no ha aceptado nada.
+    NEW.estado := 'por_aceptar';
+    NEW.aceptacion_id := NULL;
+  ELSE
+    NEW.estado := 'pedida';
+    -- Una aceptación de antes no vale: lo apagado no revive.
+    IF NOT EXISTS (SELECT 1 FROM public.aviso_aceptacion AS a
+                   WHERE a.id = NEW.aceptacion_id AND a.aceptada_en >= pg_catalog.transaction_timestamp()) THEN
+      RAISE EXCEPTION 'vs010: cada solicitud lleva una aceptación nueva' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+
+  -- «Pedir otro código»: sin número, vale el de la última, con su fecha. Si se confirmó, empieza de nuevo.
+  IF NEW.numero_sobre IS NULL THEN
+    SELECT s.numero_sobre, s.llave_version, s.ultimos, s.numero_desde, s.estado
+    INTO NEW.numero_sobre, NEW.llave_version, NEW.ultimos, NEW.numero_desde, v_estado
+    FROM public.aviso_solicitud AS s
+    WHERE s.cliente_id = NEW.cliente_id AND s.usuario_id = NEW.usuario_id
+    ORDER BY s.pedida_en DESC LIMIT 1;
+    IF v_estado = 'confirmada' THEN NEW.numero_desde := NEW.pedida_en; END IF;
+    IF NEW.numero_sobre IS NULL OR coalesce(NEW.numero_desde < NEW.pedida_en - c_sin_confirmar, true) THEN
+      RAISE EXCEPTION 'vs010:aviso_sin_numero: no hay un número anterior' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+
+  -- La abierta deja de valer y no conserva el número.
+  UPDATE public.aviso_solicitud AS s SET estado = 'anulada', numero_sobre = NULL, llave_version = NULL,
+    numero_huella = NULL, codigo_huella = NULL
+  WHERE s.cliente_id = NEW.cliente_id AND s.usuario_id = NEW.usuario_id
+    AND s.estado IN ('por_aceptar', 'pedida', 'enviada');
+  RETURN NEW;
+END
+$$;
+
+-- El tope de cinco sin revisar pasa a ser de la persona en el cliente. Por solicitud no acotaba nada: cada solicitud nueva
+-- abría cinco más, y evaluar recorre lo atrasado con el candado de todos puesto.
+CREATE OR REPLACE FUNCTION vs010_aviso_intento_tope() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+BEGIN
+  PERFORM 1 FROM public.aviso_solicitud AS s WHERE s.id = NEW.solicitud_id FOR NO KEY UPDATE;
+  IF (SELECT count(*) FROM public.aviso_intento AS i
+      WHERE i.cliente_id = NEW.cliente_id AND i.usuario_id = NEW.usuario_id AND i.evaluado_en IS NULL) > 5 THEN
+    RAISE EXCEPTION 'vs010:aviso_espere: hay códigos sin revisar' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+-- Para que la purga no recorra las tablas enteras.
+CREATE INDEX aviso_solicitud_pedida_idx ON aviso_solicitud (pedida_en);
+CREATE INDEX aviso_intento_escrito_idx ON aviso_intento (escrito_en);
+
 -- ---------------------------------------------------------------------------------------------------------------------
 -- La purga, aparte: sin cliente activo ni llaves, y sin esperar a nadie. Lo tomado queda para la pasada siguiente.
 CREATE FUNCTION vs010_aviso_purgar() RETURNS integer
@@ -57,16 +150,16 @@ DECLARE
   v_filas integer;
   v_total integer := 0;
 BEGIN
-  DELETE FROM public.aviso_despedida AS d WHERE d.id IN (
-    SELECT x.id FROM public.aviso_despedida AS x WHERE x.vence_en <= v_ahora LIMIT c_lote FOR UPDATE SKIP LOCKED);
+  DELETE FROM public.aviso_despedida AS d WHERE d.id = ANY (ARRAY(
+    SELECT x.id FROM public.aviso_despedida AS x WHERE x.vence_en <= v_ahora LIMIT c_lote FOR UPDATE SKIP LOCKED));
   GET DIAGNOSTICS v_filas = ROW_COUNT;
   v_total := v_total + v_filas;
-  DELETE FROM public.aviso_tope AS t WHERE t.id IN (
-    SELECT x.id FROM public.aviso_tope AS x WHERE x.en < v_ahora - c_dia LIMIT c_lote FOR UPDATE SKIP LOCKED);
+  DELETE FROM public.aviso_tope AS t WHERE t.id = ANY (ARRAY(
+    SELECT x.id FROM public.aviso_tope AS x WHERE x.en < v_ahora - c_dia LIMIT c_lote FOR UPDATE SKIP LOCKED));
   GET DIAGNOSTICS v_filas = ROW_COUNT;
   v_total := v_total + v_filas;
-  DELETE FROM public.aviso_intento AS i WHERE i.id IN (
-    SELECT x.id FROM public.aviso_intento AS x WHERE x.escrito_en < v_ahora - c_dia LIMIT c_lote FOR UPDATE SKIP LOCKED);
+  DELETE FROM public.aviso_intento AS i WHERE i.id = ANY (ARRAY(
+    SELECT x.id FROM public.aviso_intento AS x WHERE x.escrito_en < v_ahora - c_dia LIMIT c_lote FOR UPDATE SKIP LOCKED));
   GET DIAGNOSTICS v_filas = ROW_COUNT;
   v_total := v_total + v_filas;
 
@@ -76,12 +169,13 @@ BEGIN
     WHERE (s.estado <> 'por_aceptar' AND s.pedida_en < v_ahora - c_dia
            AND (s.emitida_en IS NULL OR s.emitida_en < v_ahora - c_dia))
        OR (s.estado = 'por_aceptar' AND s.pedida_en < v_ahora - c_sin_aceptar)
-    LIMIT c_lote FOR UPDATE SKIP LOCKED);
-  DELETE FROM public.aviso_intento AS i WHERE i.id IN (
-    SELECT x.id FROM public.aviso_intento AS x WHERE x.solicitud_id = ANY (v_vencidas) FOR UPDATE SKIP LOCKED);
+    ORDER BY s.pedida_en LIMIT c_lote FOR UPDATE SKIP LOCKED);
+  DELETE FROM public.aviso_intento AS i WHERE i.id = ANY (ARRAY(
+    SELECT x.id FROM public.aviso_intento AS x WHERE x.solicitud_id = ANY (v_vencidas)
+    LIMIT c_lote FOR UPDATE SKIP LOCKED));
   GET DIAGNOSTICS v_filas = ROW_COUNT;
   v_total := v_total + v_filas;
-  -- La que aún tiene un intento, tomado por una baja a medias, se deja: borrarla lo esperaría.
+  -- La que aún tiene un intento, de otro lote o tomado por una baja a medias, se deja: borrarla lo esperaría.
   DELETE FROM public.aviso_solicitud AS s WHERE s.id = ANY (v_vencidas)
     AND NOT EXISTS (SELECT 1 FROM public.aviso_intento AS x WHERE x.solicitud_id = s.id);
   GET DIAGNOSTICS v_filas = ROW_COUNT;
@@ -357,7 +451,7 @@ ALTER TABLE auditoria ADD CONSTRAINT auditoria_accion_valida
                     'X_REVISAR_EN_X', 'X_PERMISO_SOBRANTE', 'X_DUENA_MARCADA', 'X_CUENTA_CAMBIADA',
                     'X_LEIDO_BORRADO', 'AVISOS_APAGADOS', 'AVISO_CONFIRMADO', 'AVISO_HORARIO_CAMBIADO'));
 
--- La web no puede omitirlo ni falsificarlo.
+-- La web no puede omitirlo ni escribirlo sin un cambio. Una comprometida puede cambiar el de otra persona a su nombre.
 CREATE FUNCTION vs010_aviso_horario_audita() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp

@@ -3,8 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { escribirCodigo, pedirCodigo } from "@/avisos/web";
 import { purgarAvisos } from "@/db/con-cliente";
 import {
-  A, B, comoPersona, conectarRoles, contar, contexto, cruzar, DOBLE, DOBLE_EN_A, escribir, forzar, HUELLA, llavero, OTRA,
-  pedirYEmitir, type Roles, SOBRE, sembrarAvisos, soltarRoles, uuid, vaciarAvisos,
+  A, B, comoPersona, conectarRoles, confirmar, consultar, contar, contexto, cruzar, DOBLE, DOBLE_EN_A, escribir, forzar, HUELLA, llavero, OTRA,
+  pedir, pedirYEmitir, type Roles, SOBRE, sembrarAvisos, soltarRoles, uuid, vaciarAvisos,
 } from "./apoyo/avisos";
 import { conectar } from "./apoyo/conexiones";
 import { numeroDePrueba, REGLA_DE_PRUEBA } from "../apoyo/numeros";
@@ -164,13 +164,54 @@ describe("no espera a nadie: lo tomado se deja", () => {
   });
 });
 
-test("con más de un lote, borra 5.000 por pasada y el resto en la siguiente", async () => {
-  await forzar(roles.arranque, `INSERT INTO aviso_tope (numero_huella, clase, en)
-    SELECT ${HUELLA("a")}, 'codigo', ${hace("25 hours")} FROM generate_series(1, 5001)`);
-  expect(await purgar()).toBe(5000);
-  expect(await contar(roles.arranque, "aviso_tope")).toBe(1);
-  expect(await purgar()).toBe(1);
+describe("pedir otro código no alarga los 30 días", () => {
+  const desde = (cuanto: string) =>
+    forzar(roles.arranque, `UPDATE aviso_solicitud SET numero_desde = ${hace(cuanto)}`);
+  const dias = async () => {
+    const [fila] = await consultar<{ dias: number }>(roles.arranque, `SELECT extract(day FROM now() - numero_desde)::int AS dias
+      FROM aviso_solicitud ORDER BY pedida_en DESC LIMIT 1`);
+    return fila!.dias;
+  };
+
+  test("el número copiado conserva su fecha; a los 30 días hay que escribirlo otra vez", async () => {
+    await pedir(roles, DOBLE_EN_A, 12);
+    await desde("29 days");
+    await pedir(roles, DOBLE_EN_A, null);
+    expect(await dias()).toBe(29);
+    await desde("31 days");
+    await expect(pedir(roles, DOBLE_EN_A, null)).rejects.toThrow(/aviso_sin_numero/);
+    await pedir(roles, DOBLE_EN_A, 12);
+    expect(await dias()).toBe(0);
+  });
+
+  test("el ya confirmado empieza de nuevo", async () => {
+    await confirmar(roles, DOBLE_EN_A, 12);
+    await desde("31 days");
+    await pedir(roles, DOBLE_EN_A, null);
+    expect(await dias()).toBe(0);
+  });
 });
+
+test("con un atraso grande va por lotes y termina, sin pasarse del plazo", async () => {
+  await forzar(roles.arranque,
+    `INSERT INTO aviso_tope (numero_huella, clase, en)
+      SELECT ${HUELLA("a")}, 'codigo', ${hace("25 hours")} FROM generate_series(1, 5001)`,
+    `INSERT INTO aviso_despedida (cliente_id, usuario_id, numero_sobre, llave_version, numero_huella, creada_en, vence_en)
+      SELECT '${A.id}', '${OTRA}', ${SOBRE}, 1, ${HUELLA("d")}, ${hace("25 hours")}, ${hace("1 hour")}
+      FROM generate_series(1, 5001)`,
+    `INSERT INTO aviso_solicitud (id, cliente_id, usuario_id, estado, pedida_en)
+      SELECT gen_random_uuid(), '${A.id}', '${OTRA}', 'anulada', ${hace("25 hours")} FROM generate_series(1, 5000)`,
+    `INSERT INTO aviso_intento (id, cliente_id, usuario_id, solicitud_id, codigo_huella, escrito_en)
+      SELECT gen_random_uuid(), s.cliente_id, s.usuario_id, s.id, ${HUELLA("c")}, ${hace("1 hour")}
+      FROM aviso_solicitud s, generate_series(1, 6)`);
+  await purgar();
+  expect(await contar(roles.arranque, "aviso_tope")).toBe(1);
+  expect(await contar(roles.arranque, "aviso_despedida")).toBe(1);
+  expect(await contar(roles.arranque, "aviso_intento")).toBe(25_000);
+  for (let pasada = 0; pasada < 8; pasada += 1) await purgar();
+  expect(await contar(roles.arranque, "aviso_intento")).toBe(0);
+  expect(await contar(roles.arranque, "aviso_solicitud")).toBe(0);
+}, 60_000);
 
 test("con la web pidiendo un código a medias, la purga no la espera", async () => {
   await forzar(roles.arranque, despedida(10, "25 hours"));
