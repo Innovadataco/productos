@@ -111,10 +111,11 @@ describe("dos retornos a la vez", () => {
     expect(m.simulado.peticiones).toHaveLength(1);
   });
 
-  test("dos pestañas: el código de la segunda no se canjea", async () => {
+  test("dos personas del mismo cliente: el código de la segunda no se canjea", async () => {
     const { m, retorno } = await listo();
-    const otra = await empezado(m.depsWeb(m.e.web(m.a.id, m.a.usuarios[1])));
-    const r = await Promise.all([volver(m.depsWeb(), retorno()), volver(m.depsWeb(), otra.retorno())]);
+    const suya = m.depsWeb(m.e.web(m.a.id, m.a.usuarios[1]));
+    const otra = await empezado(suya);
+    const r = await Promise.all([volver(m.depsWeb(), retorno()), volver(suya, otra.retorno())]);
     expect(r.sort()).toEqual([null, "ocupada"].sort());
     expect(m.simulado.peticiones).toHaveLength(1);
   });

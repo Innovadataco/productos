@@ -9,7 +9,7 @@ import { sinDejarRastro } from "./apoyo/transacciones";
  *
  * Ninguna consulta pide estas, y se dejan a propósito, porque solo muestran lo del cliente o la persona de la sesión:
  * `cliente_id` en casi todas (la política ya lo filtra), `usuario_id` y `aceptacion_id` de `aviso_solicitud`,
- * `usuario_id` de `aviso_destino` y `creado_en` de `x_intento`.
+ * y `usuario_id` de `aviso_destino`.
  */
 const LEE: Readonly<Record<string, string>> = {
   analisis_mencion: "cerrada_en cliente_id creada_en estado gravedad motivo postura publicacion_id tema ultimo_intento_en vence_en",
@@ -28,7 +28,7 @@ const LEE: Readonly<Record<string, string>> = {
   x_autorizacion: "cliente_id confirmada_en creada_en cuenta_nombre cuenta_usuario cuenta_x_id estado id iniciada_por motivo orden revisar_en_x vence_en",
   x_cuenta: "cliente_id cuenta_x_id es_duena",
   x_estado: "cliente_id fallas freno_dia freno_proximo freno_sondeos hasta motivo",
-  x_intento: "cliente_id creado_en id llave_version sesion_huella state_huella usuario_id vence_en verificador_sobre",
+  x_intento: "vence_en",
 };
 
 type Consulta = Pick<PrismaClient, "$queryRawUnsafe">;

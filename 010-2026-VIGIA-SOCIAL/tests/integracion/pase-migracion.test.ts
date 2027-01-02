@@ -28,7 +28,8 @@ const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digit
 const CLIENTE = uuidDe("c");
 /** El autor de los parámetros que siembra el apoyo. */
 const PERSONA = USUARIO;
-const ANTERIORES = /^00([0-4]\d|5[0-8])_/;
+/** Con la 0061, que solo agrega una función: sin ella el almacén de hoy no toma el candado de la conexión con X. */
+const ANTERIORES = /^00([0-4]\d|5[0-8]|61)_/;
 const LA_DEL_PASE = /^0059_/;
 
 let base: BaseAparte;

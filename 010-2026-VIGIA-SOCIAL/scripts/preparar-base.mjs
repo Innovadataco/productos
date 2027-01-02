@@ -224,6 +224,39 @@ function correrPrisma(args, urlMigrador) {
   if (r.status !== 0) throw new Error(`Prisma «${args.slice(0, 2).join(" ")}» falló.`);
 }
 
+// Las que toman un candado por nombre, con sus dos firmas. PostgreSQL se las da a todos, y con una retenida se frena el
+// borrado o la baja de cualquier cliente. Literales y una por sentencia: dentro de la base destino se entra como
+// superusuario, y ni un bloque DO ni una lista armada con una consulta deben correr ahí.
+const QUE_TOMAN_CANDADO = [
+  "pg_advisory_lock(bigint)",
+  "pg_advisory_lock(integer, integer)",
+  "pg_advisory_lock_shared(bigint)",
+  "pg_advisory_lock_shared(integer, integer)",
+  "pg_try_advisory_lock(bigint)",
+  "pg_try_advisory_lock(integer, integer)",
+  "pg_try_advisory_lock_shared(bigint)",
+  "pg_try_advisory_lock_shared(integer, integer)",
+  "pg_advisory_xact_lock(bigint)",
+  "pg_advisory_xact_lock(integer, integer)",
+  "pg_advisory_xact_lock_shared(bigint)",
+  "pg_advisory_xact_lock_shared(integer, integer)",
+  "pg_try_advisory_xact_lock(bigint)",
+  "pg_try_advisory_xact_lock(integer, integer)",
+  "pg_try_advisory_xact_lock_shared(bigint)",
+  "pg_try_advisory_xact_lock_shared(integer, integer)",
+];
+const CANDADOS = [
+  ...QUE_TOMAN_CANDADO.map(
+    (firma) =>
+      `REVOKE ALL ON FUNCTION pg_catalog.${firma} FROM PUBLIC, vs010_migrador, vs010_app, vs010_agente, vs010_ingreso`,
+  ),
+  // La de las migraciones, los comandos y el agente; y la de sesión, que usa Prisma al migrar.
+  "GRANT EXECUTE ON FUNCTION pg_catalog.pg_advisory_xact_lock(bigint) TO vs010_migrador, vs010_agente",
+  "GRANT EXECUTE ON FUNCTION pg_catalog.pg_advisory_lock(bigint) TO vs010_migrador",
+  // Con él, cualquiera bloquea la vista entera y cuelga a quien la lea, como un respaldo. Nadie lo usa: para eso está SET.
+  "REVOKE UPDATE ON TABLE pg_catalog.pg_settings FROM PUBLIC",
+];
+
 /** `url`: superusuario de arranque y la base destino, que ya debe existir. El nombre lo valida quien llama. */
 export async function prepararBase({ url, nombre, claves }) {
   // Sin consultas de versión ni telemetría de Prisma hacia fuera.
@@ -247,8 +280,12 @@ export async function prepararBase({ url, nombre, claves }) {
     revocarMembresias(nombres),
     `ALTER DATABASE "${nombre}" OWNER TO ${ROL_MIGRADOR}`,
   ]);
-  // Lo único que hay que hacer dentro de ella: una sentencia sin funciones ni consultas.
-  await comoSuperusuario(urlCon(url), [`ALTER SCHEMA public OWNER TO ${ROL_MIGRADOR}`]);
+  // Lo único que hay que hacer dentro de ella: sentencias sin funciones ni consultas.
+  await comoSuperusuario(urlCon(url), [
+    `ALTER SCHEMA public OWNER TO ${ROL_MIGRADOR}`,
+    // Todos o ninguno: cortado a la mitad, el agente se quedaría sin el suyo.
+    (db) => db.$transaction(CANDADOS.map((sentencia) => db.$executeRawUnsafe(sentencia))),
+  ]);
 
   const urlMigrador = urlCon(url, { usuario: ROL_MIGRADOR, clave: claves.get(ROL_MIGRADOR) });
   correrPrisma(["migrate", "deploy"], urlMigrador);

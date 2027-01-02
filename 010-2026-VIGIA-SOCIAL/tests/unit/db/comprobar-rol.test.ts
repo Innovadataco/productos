@@ -2,7 +2,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { comprobarRol, RolInesperado } from "@/db/comprobar-rol";
 
-const BIEN = { sesion: "vs010_app", actual: "vs010_app", superusuario: false, salta: false, membresias: false };
+const BIEN = { sesion: "vs010_app", actual: "vs010_app", superusuario: false, salta: false, membresias: false, candados: false };
 
 const baseCon = (filas: unknown) => ({ $queryRaw: vi.fn(async () => filas) }) as never;
 
@@ -32,6 +32,8 @@ describe("comprobarRol", () => {
     ["no dice si salta la seguridad", [{ sesion: "vs010_app", actual: "vs010_app", superusuario: false }]],
     ["tiene membresías", [{ ...BIEN, membresias: true }]],
     ["no dice si tiene membresías", [{ sesion: "vs010_app", actual: "vs010_app", superusuario: false, salta: false }]],
+    ["sus candados no son los que le tocan", [{ ...BIEN, candados: true }]],
+    ["no dice si sus candados son los suyos", [{ ...BIEN, candados: undefined }]],
     ["no devuelve filas", []],
     ["devuelve dos filas", [BIEN, BIEN]],
     ["no devuelve una lista", undefined],

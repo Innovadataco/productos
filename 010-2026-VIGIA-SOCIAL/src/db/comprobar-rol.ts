@@ -1,6 +1,7 @@
 /**
  * Comprueba con qué rol quedó la conexión antes de usarla: `session_user` y `current_user` iguales al esperado, sin
- * superusuario ni BYPASSRLS, y sin membresías en ningún sentido (con `SET ROLE` un rol tomaría lo del otro). Una URL
+ * superusuario ni BYPASSRLS, sin membresías en ningún sentido (con `SET ROLE` un rol tomaría lo del otro) y con los
+ * candados por nombre que le tocan, ni uno más (una base nueva se los da a todos) ni uno menos. Una URL
  * cambiada de sitio (la del migrador o la del superusuario en DATABASE_URL) se saltaría la seguridad por fila sin que
  * nada más lo avisara. Ante la duda, falla.
  */
@@ -17,7 +18,14 @@ export class RolInesperado extends ErrorMostrable {
   }
 }
 
-type Fila = { sesion: unknown; actual: unknown; superusuario: unknown; salta: unknown; membresias: unknown };
+type Fila = { sesion: unknown; actual: unknown; superusuario: unknown; salta: unknown; membresias: unknown; candados: unknown };
+
+/** La web y el ingreso, ninguna; el agente, solo la de transacción. Las concede scripts/preparar-base.mjs. */
+const CANDADOS_QUE_LE_TOCAN: Record<RolDeBase, string> = {
+  vs010_app: "",
+  vs010_ingreso: "",
+  vs010_agente: "pg_advisory_xact_lock(bigint)",
+};
 
 const CODIGO_DE_PRISMA = /^P\d{4}$/;
 
@@ -37,7 +45,12 @@ async function consultar(db: Pick<PrismaClient, "$queryRaw">, esperado: RolDeBas
     return await db.$queryRaw<Fila[]>`
       SELECT session_user::text AS sesion, current_user::text AS actual, r.rolsuper AS superusuario,
              r.rolbypassrls AS salta,
-             EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members AS m WHERE r.oid IN (m.member, m.roleid)) AS membresias
+             EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members AS m WHERE r.oid IN (m.member, m.roleid)) AS membresias,
+             EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p
+               WHERE p.pronamespace = 'pg_catalog'::pg_catalog.regnamespace
+                 AND p.proname LIKE '%advisory%' AND p.proname NOT LIKE '%unlock%'
+                 AND pg_catalog.has_function_privilege(p.oid, 'EXECUTE')
+                   <> (p.oid::pg_catalog.regprocedure::text = ${CANDADOS_QUE_LE_TOCAN[esperado]}::text)) AS candados
       FROM pg_catalog.pg_roles AS r WHERE r.rolname = current_user`;
   } catch (error) {
     throw new RolInesperado(esperado, `no se pudo consultar la base${codigoEntreParentesis(error)}`);
@@ -55,4 +68,7 @@ export async function comprobarRol(db: Pick<PrismaClient, "$queryRaw">, esperado
     throw new RolInesperado(esperado, "el rol conectado puede saltarse la seguridad por fila");
   }
   if (fila.membresias !== false) throw new RolInesperado(esperado, "el rol conectado tiene membresías");
+  if (fila.candados !== false) {
+    throw new RolInesperado(esperado, "los candados que puede tomar el rol conectado no son los suyos: corra scripts/preparar-base.mjs");
+  }
 }

@@ -13,6 +13,7 @@ import {
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, comoAgente, sembrarClientes } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
+import { conPermisoDeOlvidar } from "./apoyo/olvidar";
 
 const ZONA = "America/Bogota";
 const AHORA = new Date("2030-01-01T13:00:00Z");
@@ -74,7 +75,8 @@ describe("quitar lo olvidado", () => {
   const quitar = (ahora = AHORA) => enA((tx) => quitarOlvidadas(tx, { ahora, maximo: 10 }));
 
   const olvidar = (xId: string) =>
-    enA((tx) => tx.$executeRawUnsafe(`SELECT vs010_olvidar_publicacion('${xId}', sha256('${xId}'::bytea), 'solicitud')`));
+    conPermisoDeOlvidar(arranque, CLIENTE_A)((tx) =>
+      tx.$executeRawUnsafe(`SELECT vs010_olvidar_publicacion('${xId}', sha256('${xId}'::bytea), 'solicitud')`));
   const totales = () => arranque.$queryRaw<unknown[]>`SELECT 1 FROM analisis_total_dia`;
 
   test("olvidar borra el análisis en el momento: aunque venza antes de la pasada, no queda ni suma", async () => {
@@ -177,6 +179,22 @@ describe("el almacén que cuenta antes de borrar", () => {
   test("las que vencen a la vez entran todas: el borrado puede llevarse cualquiera", async () => {
     for (let i = 1; i <= 4; i += 1) await vieja(String(i));
     expect(await enA((tx) => encolarVencidas(tx, { ahora: new Date(VENCIO), maximo: 1 }))).toBe(4);
+  });
+
+  test("con el análisis retenido, el segundo lote ya no espera: borra sin contar", async () => {
+    for (let i = 1; i <= 3; i += 1) await vieja(String(i));
+    const a = almacen();
+    const tardo: number[] = [];
+    await arranque.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtextextended('vs010:analisis:${CLIENTE_A}', 0))`);
+      for (const quedan of [2, 1]) {
+        const empezo = performance.now();
+        expect(await a.borrarVencido(quedan)).toMatchObject({ menciones: quedan });
+        tardo.push(performance.now() - empezo);
+      }
+    }, { timeout: 15_000 });
+    expect(tardo[0]).toBeGreaterThan(1_500);
+    expect(tardo[1]).toBeLessThan(1_500);
   });
 
   test("si no se puede contar, se borra igual y se dice", async () => {

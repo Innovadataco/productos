@@ -11,6 +11,7 @@ import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, comoAgente, sembrarClientes } from "./apoyo/gasto";
 import { contarLectura, sembrarLectura, TABLAS_DE_LECTURA } from "./apoyo/lectura";
 import { vaciarBase } from "./apoyo/limpieza";
+import { conPermisoDeOlvidar } from "./apoyo/olvidar";
 
 const NADA = Object.fromEntries(TABLAS_DE_LECTURA.map((t) => [t, 0]));
 
@@ -65,7 +66,7 @@ const PAGINA = {
 };
 
 const OLVIDAR = "SELECT vs010_olvidar_publicacion('900', sha256('900'::bytea), 'solicitud')";
-const olvidar = () => comoAgente(agente, CLIENTE_A)((tx) => tx.$executeRawUnsafe(OLVIDAR));
+const olvidar = () => conPermisoDeOlvidar(arranque, CLIENTE_A)((tx) => tx.$executeRawUnsafe(OLVIDAR));
 
 /** Da la baja y, sin confirmarla, arranca `otro`; confirma cuando ya está esperando. */
 async function bajaAntesDe<T>(otro: () => Promise<T>): Promise<PromiseSettledResult<T>> {
@@ -79,10 +80,13 @@ async function bajaAntesDe<T>(otro: () => Promise<T>): Promise<PromiseSettledRes
 }
 
 /** `antes` hace lo suyo y, sin confirmar, arranca la baja; confirma cuando la baja ya está esperando. */
-async function bajaDespuesDe(antes: (retenida: EnTransaccion) => Promise<unknown>): Promise<void> {
+async function bajaDespuesDe(
+  antes: (retenida: EnTransaccion) => Promise<unknown>,
+  abrir: EnTransaccion = comoAgente(agente, CLIENTE_A),
+): Promise<void> {
   let baja: Promise<unknown> | undefined;
   await antes((fn) =>
-    comoAgente(agente, CLIENTE_A)(async (tx) => {
+    abrir(async (tx) => {
       const resultado = await fn(tx);
       baja = conMigrador((t) => bajaEnTransaccion(t, CLIENTE_A));
       await alguienEspera();
@@ -136,7 +140,8 @@ describe("la baja a la vez que otra cosa", () => {
   });
 
   test("ella espera a un olvido sin confirmar y borra su huella", async () => {
-    await bajaDespuesDe((retenida) => retenida((tx) => tx.$executeRawUnsafe(OLVIDAR)));
+    await bajaDespuesDe((retenida) => retenida((tx) => tx.$executeRawUnsafe(OLVIDAR)),
+      conPermisoDeOlvidar(arranque, CLIENTE_A));
     expect(await contarLectura(arranque, CLIENTE_A)).toEqual(NADA);
   });
 });

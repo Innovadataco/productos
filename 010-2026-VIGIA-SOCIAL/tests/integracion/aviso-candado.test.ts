@@ -1,4 +1,4 @@
-/** El candado de los topes no es de nombre: una web comprometida que retenga aquel no frena a nadie. */
+/** El candado de los topes no es de nombre: quien retenga aquel (hoy solo el agente puede) no frena a nadie. */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import {
   AJENA, B, comoRol, conectarRoles, consultar, cruzar, DOBLE_EN_A, emitir, evaluar, forzar, pedir, type Quien, type Roles,
@@ -22,10 +22,10 @@ afterAll(async () => {
   await soltarRoles(roles);
 });
 
-describe("el rol de la web retiene el candado de antes, el de nombre", () => {
-  /** Con la transacción de `vs010_app` abierta mientras corre `mientras`. */
+describe("el agente retiene el candado de antes, el de nombre", () => {
+  /** Con la transacción de `vs010_agente` abierta mientras corre `mientras`. */
   const reteniendo = <T>(mientras: () => Promise<T>): Promise<T> =>
-    roles.app.$transaction(async (tx) => {
+    roles.agente.$transaction(async (tx) => {
       await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtextextended('vs010:aviso-topes', 0))");
       return mientras();
     }, { timeout: 20_000 });

@@ -5,6 +5,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
+  candadosPorNombre,
   disparadores,
   esquemasPropios,
   funcionesDefiner,
@@ -288,6 +289,9 @@ const FUNCIONES_DEFINER = [
   "vs010_usuario_baja_cierra() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_x_audita() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_x_baja() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_x_candado() -> void | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_x_olvidar_intento() -> void | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_x_tomar_intento(p_state bytea, p_sesion bytea, p_ahora timestamp with time zone) -> TABLE(id uuid, verificador_sobre jsonb, llave_version integer) | vs010_migrador | search_path=pg_catalog, pg_temp",
 ];
 
 const PERMISOS = [
@@ -316,7 +320,7 @@ const PERMISOS = [
   "vs010_agente EXECUTE vs010_aviso_turno",
   "vs010_agente EXECUTE vs010_cliente_actual",
   "vs010_agente EXECUTE vs010_clientes_activos",
-  "vs010_agente EXECUTE vs010_olvidar_publicacion",
+  "vs010_agente EXECUTE vs010_x_candado",
   "vs010_agente INSERT cuenta_seguidores",
   "vs010_agente INSERT de columnas analisis_mencion",
   "vs010_agente INSERT de columnas analisis_total_dia",
@@ -359,7 +363,6 @@ const PERMISOS = [
   "vs010_agente UPDATE de columnas publicacion_tercero",
   "vs010_agente UPDATE de columnas x_autorizacion",
   "vs010_agente UPDATE de columnas x_estado",
-  "vs010_app DELETE x_intento",
   "vs010_app EXECUTE vs010_aviso_apagar",
   "vs010_app EXECUTE vs010_cliente_actual",
   "vs010_app EXECUTE vs010_sesion_cerrar",
@@ -368,6 +371,9 @@ const PERMISOS = [
   "vs010_app EXECUTE vs010_sesion_mirar",
   "vs010_app EXECUTE vs010_sesion_validar",
   "vs010_app EXECUTE vs010_usuario_actual",
+  "vs010_app EXECUTE vs010_x_candado",
+  "vs010_app EXECUTE vs010_x_olvidar_intento",
+  "vs010_app EXECUTE vs010_x_tomar_intento",
   "vs010_app INSERT de columnas aviso_aceptacion",
   "vs010_app INSERT de columnas aviso_intento",
   "vs010_app INSERT de columnas aviso_solicitud",
@@ -388,8 +394,8 @@ const PERMISOS = [
   "vs010_app SELECT de columnas usuario_cliente",
   "vs010_app SELECT de columnas x_autorizacion",
   "vs010_app SELECT de columnas x_cuenta",
+  "vs010_app SELECT de columnas x_intento",
   "vs010_app SELECT x_estado",
-  "vs010_app SELECT x_intento",
   "vs010_app UPDATE de columnas aviso_destino",
   "vs010_app UPDATE de columnas x_autorizacion",
   "vs010_ingreso EXECUTE vs010_cuenta_purgar",
@@ -439,6 +445,7 @@ const PERMISOS_POR_COLUMNA = [
   "vs010_app SELECT usuario_cliente (cliente_id, usuario_id)",
   "vs010_app SELECT x_autorizacion (cliente_id, confirmada_en, creada_en, cuenta_nombre, cuenta_usuario, cuenta_x_id, estado, id, iniciada_por, motivo, orden, revisar_en_x, vence_en)",
   "vs010_app SELECT x_cuenta (cliente_id, cuenta_x_id, es_duena)",
+  "vs010_app SELECT x_intento (vence_en)",
   "vs010_app UPDATE aviso_destino (horario_desde, horario_hasta)",
   "vs010_app UPDATE x_autorizacion (acceso_emitido_en, acceso_vence_en, confirmada_en, estado, llave_version, motivo, permiso_sobre, permisos, revisar_en_x, vence_en)",
   "vs010_migrador UPDATE cliente (baja_en, estado)",
@@ -578,8 +585,11 @@ const HUELLAS: string[] = [
   "vs010_x_autorizacion_paso | 151-e8c-b50-212-be7-b49-71f-e11-3bb-4e3-70",
   "vs010_x_autorizacion_retiro | a1b-347-beb-48f-969-c61-a08-f63-86c-e7a-b1",
   "vs010_x_baja | 28c-913-f3f-133-cde-b19-627-ba0-1c8-6a5-48",
+  "vs010_x_candado | ddb-162-a8d-6f9-e16-6e5-6bf-1ae-8ab-15d-bc",
   "vs010_x_confirmada_sella | c3f-712-c97-aaa-3be-474-a27-37c-ce9-7fc-3c",
   "vs010_x_cuenta_fija | ac9-2b3-1ad-4de-672-972-998-f2c-de9-f85-9a",
+  "vs010_x_olvidar_intento | 65b-a99-384-1f0-d99-815-f2f-628-0b4-c97-f6",
+  "vs010_x_tomar_intento | 6f6-9b1-07a-e56-51c-e9c-6d1-b2a-31a-343-88",
 ];
 
 let arranque: PrismaClient;
@@ -627,6 +637,14 @@ describe("catálogo", () => {
 
   test("PUBLIC no tiene permisos en tablas, columnas ni funciones", async () => {
     expect(await permisosAPublic(arranque)).toEqual([]);
+  });
+
+  test("los candados por nombre los toman exactamente estos roles, con estas firmas", async () => {
+    expect(await candadosPorNombre(arranque)).toEqual([
+      "vs010_agente pg_advisory_xact_lock(bigint)",
+      "vs010_migrador pg_advisory_lock(bigint)",
+      "vs010_migrador pg_advisory_xact_lock(bigint)",
+    ]);
   });
 
   test("la app, el agente y el ingreso tienen exactamente estos permisos (el ingreso, solo las del acceso)", async () => {

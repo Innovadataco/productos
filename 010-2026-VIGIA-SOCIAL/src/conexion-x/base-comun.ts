@@ -20,7 +20,7 @@ export interface DepsBaseX {
   readonly ajustes: AjustesConexion;
 }
 
-/** El mismo que toma la baja (0049). */
+/** Por su nombre, el mismo que toma la baja (0049). Solo para los comandos: la web no puede tomar candados por nombre. */
 export async function bloquearConexion(tx: Transaccion, clienteId: string): Promise<void> {
   // `pg_advisory_xact_lock(NULL)` no toma nada y no avisa.
   if (!clienteId) throw new ErrorMostrable("Falta el cliente para el bloqueo de la conexión.");
@@ -29,7 +29,7 @@ export async function bloquearConexion(tx: Transaccion, clienteId: string): Prom
 }
 
 /**
- * El bloqueo y las sentencias nombran a `clienteId`: si la transacción es de otro, no se sigue. Con el cliente ya
+ * Las sentencias nombran a `clienteId`; el bloqueo es el del cliente de la transacción: si es otro, no se sigue. Con él ya
  * inactivo sí se sigue: guardar debe decir «turno_perdido» para que se retire el permiso nuevo, no lanzar y dejarlo
  * vivo.
  */
@@ -42,7 +42,7 @@ async function exigirClienteFijado(tx: Transaccion, clienteId: string): Promise<
 export const conBloqueo = <T>(d: DepsBaseX, fn: (tx: Transaccion) => Promise<T>): Promise<T> =>
   d.enTransaccion(async (tx) => {
     await exigirClienteFijado(tx, d.clienteId);
-    await bloquearConexion(tx, d.clienteId);
+    await tx.$executeRaw`SELECT public.vs010_x_candado()`;
     return fn(tx);
   });
 

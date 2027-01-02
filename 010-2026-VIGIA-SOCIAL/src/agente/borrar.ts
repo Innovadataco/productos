@@ -9,6 +9,7 @@ import type { Reloj } from "@/agente/reloj";
 import { crearAlmacenQueEncola } from "@/analisis/almacen-que-encola";
 import { pasarATotales, vencer } from "@/analisis/barrido";
 import { encolar, quitarOlvidadas, type Pasada } from "@/analisis/encolar";
+import { crearEsperaUnica, esperandoPoco, type EsperaUnica } from "@/analisis/espera-unica";
 import type { Transaccion } from "@/db/con-cliente";
 import type { EnTransaccion } from "@/gasto/transaccion";
 import { borrarVencido } from "@/lectura/borrar";
@@ -42,6 +43,7 @@ interface Vuelta {
   readonly d: DepsBorrar;
   readonly cliente: string;
   readonly senal: AbortSignal;
+  readonly espera: EsperaUnica;
 }
 
 /** `nada` si falla. */
@@ -56,11 +58,23 @@ async function paso<T>({ d, cliente }: Vuelta, nombre: string, nada: T, fn: () =
   }
 }
 
-/** Una transacción por lote, hasta que uno no se llene. */
+/** Una transacción por lote, hasta que uno no se llene. Todos piden el candado del análisis. */
 async function porLotes(v: Vuelta, fn: (tx: Transaccion) => Promise<number>): Promise<void> {
+  const enTransaccion = esperandoPoco(v.d.enCliente(v.cliente));
   for (let lote = 0; lote < LOTES_POR_PASADA && !v.senal.aborted; lote += 1) {
-    if ((await v.d.enCliente(v.cliente)(fn)) < POR_LOTE) return;
+    if ((await enTransaccion(fn)) < POR_LOTE) return;
   }
+}
+
+/** Un paso que pide el candado del análisis. Si en esta vuelta ya venció una espera por él, queda para la próxima. */
+async function pasoDelAnalisis(v: Vuelta, nombre: string, fn: (tx: Transaccion) => Promise<number>): Promise<void> {
+  if (v.espera.vencio()) return;
+  await paso(v, nombre, undefined, () =>
+    porLotes(v, fn).catch((error: unknown) => {
+      v.espera.anotar(error);
+      throw error;
+    }),
+  );
 }
 
 /** Cada parámetro en su transacción: que uno esté dañado no se lleva al otro. `undefined` si no se pudo leer. */
@@ -78,7 +92,7 @@ async function aTotales(v: Vuelta, pasada: () => Pasada, zona: string, dias: num
     v.d.registro.warn("no se pasa a totales: no se supo cuántos días se conserva", { ciclo: "borrar", cliente: v.cliente });
     return;
   }
-  await paso(v, "totales", undefined, () => porLotes(v, (tx) => pasarATotales(tx, { ...pasada(), zona, dias })));
+  await pasoDelAnalisis(v, "totales", (tx) => pasarATotales(tx, { ...pasada(), zona, dias }));
 }
 
 async function atender(v: Vuelta): Promise<void> {
@@ -89,19 +103,21 @@ async function atender(v: Vuelta): Promise<void> {
   const ahora = () => d.reloj.ahora();
   await paso(v, "publicaciones", undefined, async () => {
     const almacen = crearAlmacenQueEncola({
-      clienteId: cliente, enTransaccion: d.enCliente(cliente), ahora, zona, registro: d.registro,
+      clienteId: cliente, enTransaccion: d.enCliente(cliente), ahora, zona, registro: d.registro, espera: v.espera,
     });
     const { quedan } = await borrarVencido(almacen, AJUSTES, v.senal);
     if (quedan && !v.senal.aborted) d.registro.warn("puede quedar algo vencido sin borrar", { ciclo: "borrar", cliente });
   });
-  const lote = (fn: (tx: Transaccion) => Promise<number>) => () => porLotes(v, fn);
   const pasada = () => ({ ahora: ahora(), maximo: POR_LOTE });
-  await paso(v, "olvidadas", undefined, lote((tx) => quitarOlvidadas(tx, pasada())));
+  await pasoDelAnalisis(v, "olvidadas", (tx) => quitarOlvidadas(tx, pasada()));
   const leidasHasta = new Date(ahora().getTime() - LO_QUE_DURA_UNA_LECTURA_MS);
-  await paso(v, "encolar", undefined, lote((tx) => encolar(tx, { ...pasada(), leidasHasta })));
+  await pasoDelAnalisis(v, "encolar", (tx) => encolar(tx, { ...pasada(), leidasHasta }));
   // Lo que un borrado anterior dejó sin cortar.
-  await paso(v, "vencidas", undefined, lote(async (tx) => (await vencer(tx, { ...pasada(), zona })).cortadas));
+  await pasoDelAnalisis(v, "vencidas", async (tx) => (await vencer(tx, { ...pasada(), zona })).cortadas);
   await aTotales(v, pasada, zona, dias);
+  if (v.espera.vencio()) {
+    d.registro.warn("el análisis está ocupado: lo que falta queda para la otra vuelta", { ciclo: "borrar", cliente });
+  }
 }
 
 /** Antes de repartir: corre aunque no haya ningún cliente, ni canal, ni clave, o aunque pedirlos falle. */
@@ -123,7 +139,7 @@ export function crearTareaBorrar(d: DepsBorrar): (senal: AbortSignal) => Promise
       d.registro.error("falló un cliente al borrar", { ciclo: "borrar", cliente, ...datosDeError(error) });
     await purgarLosAvisos(d);
     await porCadaCliente(await d.clientes(), { vuelta, aLaVez: 1, senal, alFallar }, (cliente) =>
-      atender({ d, cliente, senal }),
+      atender({ d, cliente, senal, espera: crearEsperaUnica() }),
     );
   };
 }

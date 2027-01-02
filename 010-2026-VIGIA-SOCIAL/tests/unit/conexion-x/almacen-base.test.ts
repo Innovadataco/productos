@@ -55,7 +55,7 @@ function base(o: OpcionesBase = {}) {
         return [{ ids: ids.join(",") || null }];
       }
       if (sql.includes("count(*) FILTER")) return [{ porRetirar: 1, ocupadas: 1, revisarEnX: true }];
-      if (sql.includes("DELETE FROM x_intento")) return o.tomado ? [o.tomado] : [];
+      if (sql.includes("vs010_x_tomar_intento")) return o.tomado ? [o.tomado] : [];
       if (sql.includes("count(*)")) {
         leido.push(sql.replace(/\s+/g, " ").trim());
         return [{ n: sql.includes("x_intento") ? (o.intentos ?? 0) : 0 }];
@@ -128,7 +128,9 @@ describe("la web", () => {
   test("guarda el intento reemplazando el propio, o dice «demasiados»", async () => {
     const b = base();
     expect(await b.web.guardarIntento(intento(1))).toBe("guardado");
-    expect(b.sentencias("x_intento").map((e) => e.sql.slice(0, 6))).toEqual(["DELETE", "INSERT"]);
+    expect(b.sentencias("intento").map((e) => e.sql.slice(0, 40))).toEqual([
+      "SELECT public.vs010_x_olvidar_intento()", "INSERT INTO x_intento (id, cliente_id, us",
+    ].map((sql) => sql.slice(0, 40)));
     expect(await base({ intentos: 10 }).web.guardarIntento(intento(1))).toBe("demasiados");
   });
 

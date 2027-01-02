@@ -232,7 +232,7 @@ describe.each([
     await sembrarTodo(arranque, "cerrada");
     let comando: Promise<unknown> = Promise.resolve();
     await conCliente(A.id, A.usuarios[0], async (tx) => {
-      await tomar(tx, "conexion-x");
+      await tx.$executeRaw`SELECT public.vs010_x_candado()`;
       comando = correr();
       await hastaQueAlguienEspere();
     }, web);
