@@ -24,6 +24,7 @@ Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carp
 | `npm run build` | Build de producción (`standalone`). Es el que se despliega: fuerza la vitrina apagada y comprueba que el build no la trae |
 | `npm run build:vitrina` | Build de la vitrina en `.next-vitrina`, para mirar pantallas. Nunca se despliega |
 | `npm run test:e2e` | Pruebas de navegador (Playwright, 375 px), contra `http://localhost:<puerto>`. Con base; sin base, `VIGIA_VITRINA=1 npm run test:e2e` |
+| `npm run test:e2e:conectada` | Recorrido de navegador contra la versión compilada y una base real, en el puerto 5012. Exige `VIGIA_URL_RECORRIDO`: la URL del superusuario de arranque, con host local, usuario y puerto explícitos y la base `vigia_entrada_test` (solo admite `schema=public`); no tiene omisión. Antes van `DATABASE_URL_TEST="$VIGIA_URL_RECORRIDO" node scripts/integracion.mjs --solo-preparar` (**borra y recrea** la base que diga la variable: la preparación admite cualquier `vigia…_test`, así que revise antes el nombre) y `npm run build` |
 | `npm run db:up` | Levanta `vs-010-db` (PostgreSQL 16, `127.0.0.1:5440`, tope 384 MiB) y espera a que esté sano |
 | `npm run db:down` | Detiene `vs-010-db`; no borra el contenedor ni el volumen |
 | `npm run db:preparar` | Prepara la base de desarrollo (`vigia_dev`): roles, dueño, migraciones y privilegios. Va después de `db:up`; no borra datos y se puede repetir |
@@ -769,6 +770,7 @@ Si va junto con la 0060, rige el orden de la 0060: con la web y el agente deteni
 | `frontera-010-main` | `.github/workflows/vigia-frontera.yml` | Un PR `work/vigia-*` solo toca `010-2026-VIGIA-SOCIAL/`. Corre con `pull_request_target` desde `main` y no ejecuta nada del PR |
 
 - Los dos workflows de 010 los propuso el PR 1 de la fase A; los revisa y fusiona el Líder de Fábrica, que agrega `vigia-gate` y `frontera-010-main` al ruleset «Gate CI - main». Cualquier cambio posterior en `.github/` vuelve a ser del Líder.
+- **Pruebas de navegador:** corren en `.github/workflows/vigia-navegador.yml`, trabajos `navegador-vitrina-010` y `navegador-conectada-010`, solo cuando cambia la 010 o ese archivo. Quedan fuera de `vigia-gate`, pero se ven en rojo si fallan. No suben artefactos y su registro pasa por `scripts/ci/tapar-registro.mjs`, porque es público.
 - **Base de pruebas en el CI:** `app-010` levanta PostgreSQL 16 (`vigia_test`, puerto 5440) y define `DATABASE_URL` y `DATABASE_URL_TEST`. Ese usuario es superusuario del contenedor y salta la seguridad por fila: solo sirve para preparar la base. Las pruebas de aislamiento se conectan con los roles reales de cada proceso y verifican que no son superusuario ni tienen `BYPASSRLS`.
 - **Pasos condicionados a la base:** «Cliente de Prisma» (`db:generate`) y «Pruebas de integración (base real)» (`test:integracion`) corren con `scripts/ci/si-hay-prisma.sh`. Sin carpeta `prisma/` se omiten con aviso; con ella, el script de npm debe existir y pasar (se fuerza `--if-present=false`).
 - El CI no tiene paso de `migrate` y `.github/` es del Líder, así que `test:integracion` migra y crea los roles por sí mismo. Ya existe la base: la condición de `si-hay-prisma.sh` se puede quitar en un PR del Líder.
@@ -800,6 +802,7 @@ Si va junto con la 0060, rige el orden de la 0060: con la web y el agente deteni
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.31 · 2027-01-01 · Desarrollo Vigía · pruebas de navegador en el CI (`vigia-navegador.yml`), `test:e2e:conectada`, `VIGIA_URL_RECORRIDO` y filtro del registro
 > v0.30 · 2027-01-01 · Desarrollo Vigía · permisos justos: la web deja de leer lo que no usa, ni ella ni el agente tocan `auditoria`, y el agente pierde `vs010_aviso_despedida_cerrar()`
 > v0.29 · 2027-01-01 · Desarrollo Vigía · PR 3b de avisos (0060): ciclos «enviar» y «confirmar» con un canal simulado, topes por cliente y de todos, y la razón de lo que no sale
 > v0.28 · 2027-01-01 · Desarrollo Vigía · el cliente activo lo valida la base (0059): la web presenta un pase de su sesión y no lee el texto guardado de las publicaciones

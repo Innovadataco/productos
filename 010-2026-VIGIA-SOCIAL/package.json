@@ -16,6 +16,7 @@
     "test": "vitest run --config vitest.config.ts",
     "test:cobertura": "vitest run --config vitest.config.ts --coverage",
     "test:e2e": "playwright test",
+    "test:e2e:conectada": "playwright test --config playwright.conectada.config.ts",
     "test:candados": "bash scripts/ci/candado-datos-reales.test.sh && bash scripts/ci/candado-datos-reales.sh && bash scripts/ci/si-hay-prisma.test.sh",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose stop db",
