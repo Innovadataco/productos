@@ -120,14 +120,19 @@ GRANT INSERT ON TABLE lectura_fuente TO vs010_agente;
 GRANT UPDATE (marca, marca_en, desde_id, desde_fecha, por_pagina, cursor, candidata, recibidas, iniciado_en, vueltas,
   descartadas, apartadas, posible_hueco, posible_hueco_en, dudoso_hasta, historia_parcial, historia_parcial_en)
   ON TABLE lectura_fuente TO vs010_agente;
-GRANT EXECUTE ON FUNCTION vs010_olvidar_publicacion(text, bytea, text) TO vs010_agente;
+-- `vs010_olvidar_publicacion` no la ejecuta nadie: ningún código la llama. El permiso llega con el PR que la use.
 
 -- Conexión con X. La web escribe el canje, confirma y pide retirar; NUNCA lee `permiso_sobre` ni el turno, y no marca
 -- dueña. El agente no crea ni borra autorizaciones.
 GRANT SELECT (cliente_id, cuenta_x_id, es_duena) ON TABLE x_cuenta TO vs010_app;
 GRANT SELECT ON TABLE x_cuenta TO vs010_agente;
 GRANT INSERT (cliente_id, cuenta_x_id) ON TABLE x_cuenta TO vs010_app;
-GRANT SELECT, INSERT, DELETE ON TABLE x_intento TO vs010_app;
+-- El candado de la conexión. Los demás, por nombre, los quita scripts/preparar-base.mjs: son funciones de PostgreSQL.
+GRANT EXECUTE ON FUNCTION vs010_x_candado() TO vs010_app, vs010_agente;
+-- Sin `DELETE`: con él podría bloquear la tabla entera y frenar la baja de cualquier cliente. Gasta los suyos con las dos
+-- funciones; solo lee cuándo vencen, para el tope.
+GRANT SELECT (vence_en), INSERT ON TABLE x_intento TO vs010_app;
+GRANT EXECUTE ON FUNCTION vs010_x_olvidar_intento(), vs010_x_tomar_intento(bytea, bytea, timestamptz) TO vs010_app;
 GRANT SELECT (cliente_id, vence_en) ON TABLE x_intento TO vs010_agente;
 GRANT DELETE ON TABLE x_intento TO vs010_agente;
 GRANT SELECT (id, cliente_id, iniciada_por, creada_en, orden, estado, motivo, vence_en, confirmada_en, cuenta_x_id,

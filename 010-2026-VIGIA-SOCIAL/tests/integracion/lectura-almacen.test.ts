@@ -14,6 +14,7 @@ import { clave, montar, nueva, uuid } from "../unit/lectura/apoyo/contrato-base"
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, comoAgente, sembrarClientes } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
+import { conPermisoDeOlvidar } from "./apoyo/olvidar";
 
 const BORRABLES = ["publicacion", "publicacion_tercero", "publicacion_huella"] as const;
 
@@ -99,7 +100,7 @@ const fabrica: FabricaAlmacen = async ({ ahora, turnoMs }) => {
     volcar,
     // La función pone 8 días; la batería pide otro plazo y lo ajusta el superusuario.
     async olvidar({ xId, huella }, venceEn) {
-      await comoAgente(agente, CLIENTE_A)(
+      await conPermisoDeOlvidar(arranque, CLIENTE_A)(
         (tx) => tx.$executeRaw`SELECT vs010_olvidar_publicacion(${xId}, ${huella}::bytea, 'solicitud')`,
       );
       await arranque.$executeRaw`
@@ -128,7 +129,7 @@ describe("guardar mientras un olvido aún no confirma", () => {
     await m.almacen.tomarTurno(uuid(1));
     const { xId, huella } = clave(1);
     let guardado: Promise<void> | undefined;
-    await comoAgente(otroAgente, CLIENTE_A)(async (tx) => {
+    await conPermisoDeOlvidar(arranque, CLIENTE_A)(async (tx) => {
       await tx.$executeRaw`SELECT vs010_olvidar_publicacion(${xId}, ${huella}::bytea, 'solicitud')`;
       guardado = m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1)] }));
       await expect.poll(esperando, { timeout: 3_000 }).toBe(1);

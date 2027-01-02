@@ -91,7 +91,7 @@ El pase es `sha256("vs010|pase|" || huella)`: no es el token ni la huella, y no 
 - **Las conexiones de la web y del ingreso no reutilizan sentencias preparadas:** `LIMITES_DE_CONEXION` (`src/db/prisma.ts`) les pone `pgbouncer=true`, y manda sobre la URL. No usamos PgBouncer: es para que ninguna sentencia preparada pase de una persona a otra en una conexión reutilizada. Sin él, un SQL metido reemplaza las que quedaron: por la web ve el pase y la huella de quien use después la conexión; por el ingreso le abre la sesión con un token ajeno o le deja una llave ajena en la cuenta (`tests/integracion/conexion-reutilizada.test.ts` y `conexion-reutilizada-ingreso.test.ts`). Con él, sigue sin cubrirse quien mete SQL por la conexión de ingreso y trae la credencial de una llave o un enlace de registro vivo, y el proceso web tomado.
 - **El pase también depende de que ningún rol de servicio pueda crear tablas temporales:** con una, un SQL metido taparía `cliente` o `aviso_solicitud` en esa conexión y vería el pase de quien la use después. Lo exige «no crea tablas, ni temporales» (`tests/integracion/roles.test.ts`).
 - El agente queda sin ese parámetro: no atiende a personas ni maneja sesiones, y un SQL metido en él ya alcanza a todos los clientes activos. Lo que sí podría es hacer durar el cambio hasta que se reinicie, por ejemplo callando avisos.
-- **Lo que un SQL metido todavía puede hacerle a quien use después la conexión:** frenarlo (plazos, nivel de aislamiento, candados de sesión) y hacer que los errores anoten los parámetros (`log_parameter_max_length_on_error`), con lo que un pase o una huella podrían quedar en el registro del servidor. Desde la base no los lee.
+- **Lo que un SQL metido todavía puede hacerle a quien use después la conexión:** frenarlo (plazos, nivel de aislamiento) y hacer que los errores anoten los parámetros (`log_parameter_max_length_on_error`), con lo que un pase o una huella podrían quedar en el registro del servidor. Desde la base no los lee.
 - **Sin probar:** un SQL metido podría dejar una transacción abierta en la conexión, y lo siguiente, un «salir» por ejemplo, quedar sin confirmar. No daría acceso a nada ajeno.
 - **Regla de los roles:** los cuatro son `NOSUPERUSER NOBYPASSRLS`, sin `CREATEDB` ni `CREATEROLE` y sin membresías; solo `vs010_migrador` es dueño de objetos. `tests/integracion/roles.test.ts` lo exige con los roles reales. La lista de roles que saltan la seguridad por fila es cerrada: solo el de arranque (el de respaldo de la fase F se agregará allí, con su motivo).
 - Toda tabla nueva lleva `ENABLE` y `FORCE ROW LEVEL SECURITY` y su política en la migración, y su `GRANT` mínimo en `prisma/privilegios.sql` (idempotente; lo corre `vs010_migrador` después de cada `migrate deploy`). Las funciones nuevas no las ejecuta nadie sin un `GRANT`.
@@ -135,7 +135,7 @@ El pase es `sha256("vs010|pase|" || huella)`: no es el token ni la huella, y no 
 - **Lo que se le escapa:** una cadena armada por pedazos, o un archivo autorizado que entregue la puerta o el cliente de Prisma envueltos en otra función. El candado revisa la forma del código, no lo que la base ejecuta.
 
 ## Arranque y rol
-- Cada proceso comprueba **su rol** antes de usar la base (`src/db/comprobar-rol.ts`): `session_user` y `current_user` iguales al esperado, sin superusuario ni BYPASSRLS, y sin membresías en ningún sentido (ni miembro de otro rol ni otro miembro de él). La conexión se abre aparte, antes de la primera consulta. El error no lleva la URL ni la clave ni el texto de Prisma: solo su código, si tiene la forma `P` y cuatro dígitos (`P1000`, clave mala; `P1001`, sin respuesta).
+- Cada proceso comprueba **su rol** antes de usar la base (`src/db/comprobar-rol.ts`): `session_user` y `current_user` iguales al esperado, sin superusuario ni BYPASSRLS, sin membresías en ningún sentido (ni miembro de otro rol ni otro miembro de él) y con los candados por nombre que le tocan, ni uno más ni uno menos. La conexión se abre aparte, antes de la primera consulta. El error no lleva la URL ni la clave ni el texto de Prisma: solo su código, si tiene la forma `P` y cuatro dígitos (`P1000`, clave mala; `P1001`, sin respuesta).
 - **La web y el agente comprueban su rol al arrancar** y no arrancan sin su base: sin URL, con la de otro rol o con la base inaccesible, salen con código 1. La web lo hace desde `register()` (`src/instrumentation.ts` → `src/arranque-web.ts`; cualquier fallo, también al cargarlo, termina en `src/arranque-fallido.ts`); el agente, en `src/agente/principal.ts`. La web usa `DATABASE_URL` con `vs010_app` y, **si la configuración de acceso está completa**, comprueba además `VIGIA_URL_INGRESO` con `vs010_ingreso` (ausente o de otro rol, no arranca); sin esa configuración no la exige. El agente usa `DATABASE_URL` con `vs010_agente`.
 - **Excepción:** solo la vitrina exacta, `VIGIA_VITRINA=1` con `NODE_ENV` distinto de `production`, salta la comprobación al arrancar. El primer uso de la base se comprueba siempre. Por eso el e2e sin base necesita `VIGIA_VITRINA=1`.
 - **La vitrina** se mira con `VIGIA_VITRINA=1 npm run dev` o `npm run build:vitrina`. Nunca se despliega. **El despliegue usa `npm run build`, no `next build` directo**: `npm run build` fuerza la señal apagada y comprueba que el build no la trae.
@@ -240,7 +240,7 @@ Lo guardado que la aplicación no acepta (anterior a la 0057, o temas con una pa
 - **La base solo aprieta** el tope del ciclo, el de lo propio y el límite dudoso: rige el menor entre su fila y la variable de entorno (u omisión). En los demás parámetros manda la base.
 - **Cuando no se lee nada** la pantalla lo dice en `detenido`, en este orden: `sin_dia_de_ciclo`, `reloj_atrasado` (la hora es anterior al inicio del ciclo guardado), `sin_gasto_previo`, `tope`; `modo` sale entonces en «esperar» con ese motivo (`tope` como `tope_de_gasto`).
 - Un 2xx de X que no dice cuánto entregó (en una página, `data` lista o `meta.result_count` en 0 y coherente con lo recibido; y que el lector de páginas la acepte; en la lectura de un usuario, `data` con `username`; lo de `includes`, en listas) se da por gastado con lo reservado, como dudoso.
-- **Límites conocidos:** un 5xx libera la reserva (por verificar si X lo cobra); un agente comprometido puede bajar el total; la web puede frenar el contador tomando su bloqueo (solo niega servicio); durante una lectura con dos fallas previas la pantalla puede decir «en pausa» unos segundos. El comando que registre el gasto previo tendrá que tomar `bloquearGasto` antes del `UPDATE` y traer su política y su permiso. La pantalla lo da por detenido cuando ya no cabe la página de publicaciones propias más pequeña que se pide: quien la lee pasa ese tamaño (`OpcionesPantalla.lecturaPropia`, obligatorio). Para el total usa la lectura más pequeña de cualquier clase (`lecturaMinimaMicroUsd`, también obligatorio). Además: con el reloj adelantado se adelanta gasto del ciclo siguiente, no se multiplica; `topeAgotado` deja que se informe la pausa si queda un resto menor que una página.
+- **Límites conocidos:** un 5xx libera la reserva (por verificar si X lo cobra); un agente comprometido puede bajar el total; durante una lectura con dos fallas previas la pantalla puede decir «en pausa» unos segundos. El comando que registre el gasto previo tendrá que tomar `bloquearGasto` antes del `UPDATE` y traer su política y su permiso. La pantalla lo da por detenido cuando ya no cabe la página de publicaciones propias más pequeña que se pide: quien la lee pasa ese tamaño (`OpcionesPantalla.lecturaPropia`, obligatorio). Para el total usa la lectura más pequeña de cualquier clase (`lecturaMinimaMicroUsd`, también obligatorio). Además: con el reloj adelantado se adelanta gasto del ciclo siguiente, no se multiplica; `topeAgotado` deja que se informe la pausa si queda un resto menor que una página.
 
 | Parámetro | Omisión | Rango (solo deja apretar) |
 |---|---|---|
@@ -296,6 +296,8 @@ npm run db:preparar
 ```
 - **Cada proceso usa su rol:** la web `vs010_app`, el agente `vs010_agente` y la sesión `vs010_ingreso` (las URL están en `.env.example`). El superusuario del contenedor **solo prepara**: ningún proceso se conecta nunca con él, porque salta la seguridad por fila.
 - `scripts/preparar-base.mjs` es el único script que crea o actualiza los roles, hace a `vs010_migrador` dueño de la base y de `public`, migra como él y aplica `prisma/privilegios.sql`. Lo usan desarrollo, la integración y, en la fase F, producción. **Cada vez que corre** quita todas las membresías de los cuatro roles, diciendo cuáles, y borra los ajustes persistentes de la base destino y los de los cuatro roles (del servidor y de cada base) antes de poner los plazos: lo que se haya puesto a mano se pierde. Todo lo que hace como superusuario va desde la base `postgres`, salvo cambiar el dueño de `public`: en la base destino el migrador puede plantar funciones que se correrían como superusuario.
+- **Candados por nombre:** PostgreSQL deja a cualquiera tomar los suyos, y con uno retenido se frena el borrado o la baja de un cliente. El script quita las 16 funciones a todos y devuelve solo `pg_advisory_xact_lock(bigint)` al migrador y al agente, y `pg_advisory_lock(bigint)` al migrador, que Prisma usa al migrar. La web y el ingreso, ninguna: el de la conexión con X lo toman la web y el agente con `vs010_x_candado()`, sin decir de quién. Si a la web, al ingreso o a todos se les devuelve cualquiera de las 16, `tests/integracion/candados-por-nombre.test.ts` falla y el proceso no arranca.
+- **Después de restaurar una copia, o de crear la base de nuevo, corra el script:** esos permisos son de cada base. Una base nueva los da a todos, y una restauración puede no traer los nuestros. Sin él, la web y el agente no arrancan y lo dicen.
 - **Claves:** `VIGIA_CLAVE_MIGRADOR`, `VIGIA_CLAVE_APP`, `VIGIA_CLAVE_AGENTE` y `VIGIA_CLAVE_INGRESO`. Si faltan, la omisión de desarrollo del script (no es secreto, como la del compose) se usa **solo** con host local **y** `VIGIA_ENTORNO=desarrollo`, la señal que pone `npm run db:preparar`. En cualquier otro caso son obligatorias y distintas de la omisión: si no, el script se niega antes de conectar. `NODE_ENV` no decide. La integración pone la señal por su cuenta (el CI no la define), después de exigir host local y base `vigia…_test`; como los roles son del servidor, **nunca se corre contra un túnel a otro servidor**. No se imprimen ni se escriben, y al servidor llega solo su verificador SCRAM.
 - **Servidor desechable:** antes de poner una clave de omisión (y la integración, antes de borrar nada), se pregunta al servidor y se falla cerrado: `session_user` debe ser `vigia_dev` o `vigia_ci` y no puede haber bases fuera de `postgres`, `template0`, `template1` y las que empiezan por `vigia`.
 - **Plazos por rol** (los pone la preparación; constantes en el script):
@@ -339,7 +341,7 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Lo ll
 | `lectura_cliente` | Turno, relecturas, pausa de lo propio y espera de los extras | Lee, inserta y cambia | Nada |
 | `lectura_fuente` | Por dónde va cada fuente, avisos y conteos | Lee, inserta y cambia | Lee `fuente`, `marca_en`, `por_pagina`, `posible_hueco` y `dudoso_hasta`: ni el cursor ni ids |
 
-- `vs010_olvidar_publicacion` (agente) borra una publicación y deja su huella. **Límite:** hoy ningún código la llama, y quien tome el agente puede borrar publicaciones con ella. `vs010_borrar_lo_leido` (solo el migrador, sin comando todavía) borra lo leído de un cliente y, desde la 0050, su análisis. La baja borra todo, huellas incluidas, o no se confirma. Las tres toman el mismo bloqueo que guardar una página.
+- `vs010_olvidar_publicacion` borra una publicación y deja su huella. Hoy ningún código la llama y **ningún rol de servicio puede ejecutarla**: el permiso llega con el PR que la use. `vs010_borrar_lo_leido` (solo el migrador, sin comando todavía) borra lo leído de un cliente y, desde la 0050, su análisis. La baja borra todo, huellas incluidas, o no se confirma. Las tres toman el mismo bloqueo que guardar una página.
 
 ## Análisis de menciones
 Cada mención leída se clasifica con el modelo local (postura, tema y gravedad). La cola está en `src/analisis/` y los ciclos en `src/agente/`.
@@ -470,7 +472,7 @@ Límites del retiro:
 | Tabla | Qué guarda | Web | Agente |
 |---|---|---|---|
 | `x_cuenta` | La cuenta fija y si es la dueña de la app | Lee e inserta, sin la marca de dueña | Lee |
-| `x_intento` | Intento de un solo uso, 10 min como mucho | Lee, inserta y borra | Borra; lee cliente y plazo |
+| `x_intento` | Intento de un solo uso, 10 min como mucho | Inserta; lee solo `vence_en`; gasta los de su sesión con `vs010_x_tomar_intento()` y `vs010_x_olvidar_intento()` | Borra; lee cliente y plazo |
 | `x_autorizacion` | La autorización y el permiso cifrado | Escribe el canje, confirma y pide retirar; **nunca lee el permiso** ni el turno | Lee y cambia; no crea ni borra |
 
 El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` la escribe un disparador; la web y el agente no pueden escribirla.
@@ -572,8 +574,11 @@ La web ejecuta además `vs010_aviso_apagar()`. El texto que se acepta lo pone un
 - Dejar el horario en 4 horas o apagar los avisos calla alertas; queda rastro en la auditoría.
 - El horario no cruza la medianoche: quien duerme de día no puede pedir, por ejemplo, de 20:00 a 06:00.
 - `vs010_aviso_despedida_cerrar()` existe en la base y **ningún rol de servicio puede ejecutarla**: borra una despedida sin decir si salió, y desde la 0060 la cierra el resultado del envío. Quitarla pide una migración.
-- Los otros candados por nombre (`vs010:lectura`, `vs010:analisis`, `vs010:gasto`, `vs010:conexion-x`) los puede retener cualquier rol; van en un PR aparte, antes del primer cliente externo.
-- Retener `vs010:gasto` impide reservar gasto, y no se lee. Retener `vs010:analisis` atrasa unos 5 segundos por lote el borrado del texto vencido, sin impedirlo, y deja sin hacer cuatro cosas: cortar el vínculo de lo ya analizado, pasarlo a totales, encolar lo pendiente y quitar lo olvidado. Con `vs010:lectura` tampoco terminan el olvido de una publicación ni la baja.
+- **Candados que aún se pueden retener.** La web ya no toma candados por nombre. Le queda `vs010:conexion-x`, con `vs010_x_candado()`, y solo el del cliente de una sesión en uso al tomarlo: con SQL metido, el de esa sesión; con el proceso tomado, el de cada persona cuya sesión vea. Lo retiene mientras dure su transacción, aunque la sesión se cierre.
+- **Quien tome el agente puede frenar a cualquier cliente:** conserva `pg_advisory_xact_lock(bigint)`, porque toma así `vs010:lectura`, `vs010:analisis` y `vs010:gasto`, y con ella se toma cualquier otro: el de la conexión de cualquier cliente, el de los comandos de clave y el de las migraciones. Retener `vs010:gasto` impide reservar gasto, y no se lee. Con `vs010:lectura` no terminan el olvido de una publicación ni la baja.
+- **Ni la web ni el ingreso pueden bloquear una tabla entera.** Con `UPDATE`, `DELETE` o `TRUNCATE` sobre toda una tabla, PostgreSQL deja bloquearla (`LOCK TABLE`) sin mirar la seguridad por fila. Ninguno de los dos tiene uno, tampoco el que PostgreSQL da a todos sobre la vista `pg_settings` (lo quita `preparar-base.mjs`; retenerla podría colgar un respaldo); lo cuida `bloquear-tablas.test.ts`, que recorre el catálogo. Un permiso así para ellos reabre el defecto: se hace con una función. Con los `SELECT` e `INSERT` de tabla que conservan pueden retener modos que no frenan lecturas ni escrituras, pero sí cambios de esquema: si se sospecha de la web, antes de migrar se cambia su clave y se cortan sus conexiones.
+- **El agente sí puede bloquear enteras las cinco que borra:** `analisis_mencion`, `publicacion`, `publicacion_huella`, `publicacion_tercero` y `x_intento`. Quien lo tome frena con ellas a todos los clientes, también la baja.
+- Con `vs010:analisis` retenido, cada vuelta del borrado espera 2 segundos una sola vez por cliente, borra lo vencido y deja para otra vuelta cortar el vínculo de lo ya analizado, pasarlo a totales, encolar lo pendiente y quitar lo olvidado. Lo que venció sin haber entrado a la cola se borra sin contarse en los totales.
 
 ## Avisos: decidir y encolar
 Migración 0055. Decide cuándo hay que avisar y lo deja en cola.
@@ -597,8 +602,8 @@ Migración 0055. Decide cuándo hay que avisar y lo deja en cola.
 - Si alguien retiene la fila del cliente, `x:cambiar-cuenta` se rinde a los 2 segundos sin cambiar nada y hay que repetirlo.
 - **Cruce de tres, casi imposible:** elegir un cliente en la web, guardar su canje con X en la misma sesión y correr `x:cambiar-cuenta` o `cliente:baja`, todo a la vez. PostgreSQL cancela a uno, sin datos a medias, y se repite.
 - Una web comprometida no puede inventar, borrar ni leer avisos. Sí puede cortar una conexión vigente (sale un aviso de corte, verdadero).
-- Una web comprometida **ya no calla las alertas con parámetros** (0057), pero todavía puede: reteniendo los candados `vs010:lectura`, `vs010:analisis` o el de la conexión (PR 7), apagando los avisos o estrechando el horario de la persona de una sesión en uso.
-- También puede retener `vs010:conexion-x` o la fila vigente de `x_autorizacion`: no se renueva el acceso, se deja de leer sin alerta ni corte, y la baja se frena. No lo trae este PR; lo cubre el PR 7.
+- Una web comprometida **ya no calla las alertas con parámetros** (0057), pero todavía puede, y solo con una sesión en uso: reteniendo el candado de la conexión de ese cliente, apagando los avisos o estrechando el horario de la persona de una sesión en uso.
+- También puede retener, de ese cliente, `vs010:conexion-x` o la fila vigente de `x_autorizacion`: no se renueva el acceso, se deja de leer sin alerta ni corte, y la baja se frena. Lo cubre el PR 7.
 - Un salto del reloj de la base (más de 5 minutos hacia atrás, o más que el plazo de cierre hacia adelante) puede repetir el aviso de un pico.
 - Los candados retenidos los cubre el PR 7, que avisa por la antigüedad de la última lectura sin depender de que alguien tome un candado.
 - **Baja rechazada:** `cortar()` confirma `por_retirar` con motivo `baja` antes de terminar. Si la baja no se completa, el cliente sigue activo, sin lectura y sin aviso de corte. El «dejó de leer» del PR 7 tiene que cubrir este caso.
@@ -642,6 +647,8 @@ Migración 0060. Envía lo que hay en la cola y los códigos. **Hoy solo por un 
 - Quien cambia de número no recibe en el nuevo lo que ya salió al anterior.
 - Dar de baja a un cliente o a una persona borra lo que había gastado de los topes, el del cliente incluido: ese cupo se vuelve a abrir.
 - Las llaves de un cliente quedan en memoria mientras dura su pasada, también mientras responde el canal; no se guardan entre pasadas.
+- **Si el reloj de la base salta unos milisegundos**, también en la medianoche, un aviso puede salir una pasada después. El tope no se abre: cada mensaje cuenta en el día que marcaba el reloj. Hacia atrás y hasta 5 minutos, la alerta espera lo que duró el salto.
+- **Si salta horas, sí falla, y está pendiente de la pieza 37, antes del canal real.** Hacia adelante, al cruzar la medianoche se abre otra vez el tope del cliente, y con más de 24 horas, el de todos. Al volver, ese cliente queda sin alertas el día que ya se gastó, y a quien se le dijo «hoy ya no», hasta la medianoche equivocada. En los dos sentidos, un corte guardado con hora futura deja sin salir los siguientes hasta esa hora.
 - El canal simulado gasta los mismos topes y deja filas en «enviado». El PR del canal real tiene que separarlos por canal, atrapar lo que ese canal lance al cortarlo por plazo y cubrir a quien confirma otro número mientras el anterior falla en vuelo: hoy a ese número no le saldría esa alerta.
 
 ## Despliegue
@@ -678,6 +685,23 @@ Con la 0060: **web y agente detenidos** (cambia los disparadores de la conexión
 **Reversa**, al revés: primero el `privilegios.sql` del commit anterior, que los devuelve todos, y después, si hace falta, el código anterior. No se pierden datos. **Solo mientras no haya una migración posterior:** ese archivo empieza por quitar todo y dejaría sin permiso lo que ella agregó. Con una, se aplica el vigente y se devuelve a mano solo lo que falte.
 
 Si va junto con la 0060, rige el orden de la 0060: con la web y el agente detenidos.
+
+**Con la 0061**, con **web y agente detenidos**. Vale también si van juntas todas desde la 0052:
+1. Si la 0057 no estaba puesta, contar antes las filas de `parametro`, como ella pide.
+2. Detener la web y el agente, y actualizar la copia desde la que se corren los comandos.
+3. `node scripts/preparar-base.mjs` con el código nuevo (ver «Base de desarrollo»). Hace todo lo de la base, en este orden: quita los candados por nombre, migra como `vs010_migrador` y aplica `prisma/privilegios.sql`. **Con solo `migrate deploy` y `privilegios.sql` no basta:** los candados los quita únicamente este script, y sin eso la web y el agente nuevos no arrancan.
+4. Si la 0056 no estaba puesta y ya hay llaves, `clave:comprobar`.
+5. El código nuevo, y arrancar.
+
+**Reversa de la 0061.** La web anterior toma el candado de la conexión por su nombre y borra directo de `x_intento`. Sin esos permisos no puede conectar, confirmar ni desconectar X; lo demás y el agente anterior siguen. Hace falta **siempre que `preparar-base.mjs` haya corrido, aunque después fallara una migración:** los candados los quita primero. Con los dos detenidos, tras volver al código anterior y antes de arrancarlo, como superusuario y dentro de la base del producto:
+```sql
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_advisory_xact_lock(bigint) TO vs010_app;
+GRANT SELECT, DELETE ON TABLE public.x_intento TO vs010_app;
+```
+- El segundo solo se puede dar si la 0046 ya está; la política que lo limita a su cliente no se quitó.
+- **Mientras esos permisos estén puestos vuelve el defecto entero:** una web comprometida frena a cualquier cliente. Es solo para salir del paso.
+- Las tres funciones de la 0061 se quedan. No corra el `preparar-base.mjs` ni el `privilegios.sql` anteriores: quitan todo y dejarían sin permiso lo nuevo. Tampoco el `privilegios.sql` nuevo por su cuenta: quita el segundo permiso y la web anterior deja de conectar X.
+- La web nueva no arranca con el primero: al volver a ella se corre otra vez el `preparar-base.mjs` nuevo, que quita los dos.
 
 ## Límites conocidos
 **Qué deja de poder hacer la web con el pase (0059) y qué no:**
@@ -802,6 +826,7 @@ Si va junto con la 0060, rige el orden de la 0060: con la web y el agente deteni
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.32 · 2027-01-01 · Desarrollo Vigía · candados (0061): la web y el ingreso ya no toman candados por nombre, el de la conexión con X va por función, nadie ejecuta `vs010_olvidar_publicacion`, y la web gasta sus intentos de X con dos funciones, sin poder bloquear la tabla
 > v0.31 · 2027-01-01 · Desarrollo Vigía · pruebas de navegador en el CI (`vigia-navegador.yml`), `test:e2e:conectada`, `VIGIA_URL_RECORRIDO` y filtro del registro
 > v0.30 · 2027-01-01 · Desarrollo Vigía · permisos justos: la web deja de leer lo que no usa, ni ella ni el agente tocan `auditoria`, y el agente pierde `vs010_aviso_despedida_cerrar()`
 > v0.29 · 2027-01-01 · Desarrollo Vigía · PR 3b de avisos (0060): ciclos «enviar» y «confirmar» con un canal simulado, topes por cliente y de todos, y la razón de lo que no sale

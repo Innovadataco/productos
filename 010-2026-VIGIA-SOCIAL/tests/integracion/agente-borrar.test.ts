@@ -184,6 +184,24 @@ describe("ningún fallo detiene el borrado", () => {
     expect(JSON.stringify(lineas)).not.toContain("texto ajeno");
   });
 
+  test("con el análisis de un cliente retenido borra lo suyo, y el otro no espera más que una vez", async () => {
+    await publicar(CLIENTE_A, "1");
+    await publicar(CLIENTE_B, "2");
+    const { correr, lineas } = montar();
+    const empezo = Date.now();
+    await arranque.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(
+        `SELECT pg_advisory_xact_lock(hashtextextended('vs010:analisis:${CLIENTE_A}', 0))`);
+      await correr();
+    }, { timeout: 60_000 });
+    // Espera 2 s, una vez. Dos esperas serían 4; con el plazo del rol, 5.
+    expect(Date.now() - empezo).toBeLessThan(4_000);
+    expect([await publicaciones(CLIENTE_A), await publicaciones(CLIENTE_B)]).toEqual([0, 0]);
+    expect(lineas.map(([, mensaje]) => mensaje)).toContain("se borró lo vencido sin contarlo");
+    expect(lineas.filter(([, m]) => m.startsWith("el análisis está ocupado")).map(([nivel, , d]) => [nivel, d.cliente]))
+      .toEqual([["warn", CLIENTE_A]]);
+  }, 60_000);
+
   test("un cliente dado de baja a mitad de la ronda no es una falla", async () => {
     await arranque.$executeRawUnsafe(`UPDATE llave_cliente SET destruida_en = now(), sobre = NULL WHERE cliente_id = '${CLIENTE_A}'`);
     await arranque.$executeRawUnsafe(`UPDATE cliente SET estado = 'baja', baja_en = now() WHERE id = '${CLIENTE_A}'`);

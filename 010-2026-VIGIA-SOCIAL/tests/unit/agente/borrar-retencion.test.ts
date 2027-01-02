@@ -15,7 +15,7 @@ vi.mock("@/lectura/borrar", () => ({ borrarVencido: vi.fn(async () => ({ quedan:
 const CLIENTE = "00000000-0000-4000-8000-00000000000a";
 
 async function correr(findFirst: () => Promise<unknown>) {
-  const tx = { parametro: { findFirst, findMany: async () => [] } };
+  const tx = { $queryRaw: async () => [], parametro: { findFirst, findMany: async () => [] } };
   const tarea = crearTareaBorrar({
     purgarAvisos: async () => 0,
     clientes: async () => [CLIENTE],

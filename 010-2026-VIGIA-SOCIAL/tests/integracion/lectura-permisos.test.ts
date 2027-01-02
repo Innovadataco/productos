@@ -5,6 +5,7 @@ import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, comoAgente, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { contarLectura, LECTURAS_DE_CIFRAS, sembrarLectura } from "./apoyo/lectura";
 import { vaciarBase } from "./apoyo/limpieza";
+import { DEVOLVER_OLVIDAR } from "./apoyo/olvidar";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 
 let arranque: PrismaClient;
@@ -40,6 +41,7 @@ describe("el agente", () => {
     ["borrar cifras", "DELETE FROM publicacion_cifras"],
     ["borrar seguidores", "DELETE FROM cuenta_seguidores"],
     ["borrar su turno", "DELETE FROM lectura_cliente"],
+    ["olvidar por id", "SELECT vs010_olvidar_publicacion('1', sha256('1'::bytea), 'solicitud')"],
     ["borrar todo lo leído", `SELECT vs010_borrar_lo_leido('${CLIENTE_A}')`],
   ])("no puede %s", async (_caso, sentencia) => {
     const r = await como("vs010_agente", (tx) => intentar(tx, sentencia));
@@ -170,12 +172,18 @@ describe("la web y los ids ajenos de las menciones", () => {
   });
 });
 
+/** Hoy nadie la ejecuta: se mira lo que haría el agente con el permiso devuelto, y se deshace. */
 describe("borrar por id", () => {
+  const conElPermiso = <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+    sinDejarRastro(arranque, DEVOLVER_OLVIDAR, async (tx) => {
+      await pasarARol(tx, "vs010_agente", { cliente: CLIENTE_A });
+      return fn(tx);
+    });
   const olvidar = (xId: string, motivo = "eliminada_en_x") =>
     `SELECT vs010_olvidar_publicacion('${xId}', sha256('${xId}'::bytea), '${motivo}')`;
 
   test("borra la publicación con sus cifras y terceros y deja la huella, exista o no", async () => {
-    const despues = await como("vs010_agente", async (tx) => {
+    const despues = await conElPermiso(async (tx) => {
       await tx.$executeRawUnsafe(olvidar("1"));
       await tx.$executeRawUnsafe(olvidar("777"));
       return [await contar(tx, "publicacion"), await contar(tx, "publicacion_huella")];
@@ -184,12 +192,12 @@ describe("borrar por id", () => {
   });
 
   test("un motivo que no es de borrado se rechaza", async () => {
-    const r = await como("vs010_agente", (tx) => intentar(tx, olvidar("1", "leida")));
+    const r = await conElPermiso((tx) => intentar(tx, olvidar("1", "leida")));
     expect(r.error).toMatch(/motivo/);
   });
 
   test("lo del otro cliente sigue entero, aunque tenga una publicación con el mismo id", async () => {
-    const [publicaciones, huellas] = await como("vs010_agente", async (tx) => {
+    const [publicaciones, huellas] = await conElPermiso(async (tx) => {
       await tx.$executeRawUnsafe(olvidar("1"));
       // Dentro de la transacción y ya como superusuario: fuera no quedaría nada que mirar.
       await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");

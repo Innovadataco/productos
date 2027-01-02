@@ -24,7 +24,7 @@ vi.mock("@prisma/client", () => ({
         }),
         $queryRaw: vi.fn(async () => {
           if (respuesta instanceof Error) throw respuesta;
-          return [{ sesion: respuesta, actual: respuesta, superusuario: false, salta: false, membresias: false }];
+          return [{ sesion: respuesta, actual: respuesta, superusuario: false, salta: false, membresias: false, candados: false }];
         }),
         $disconnect: vi.fn(async () => {}),
       };

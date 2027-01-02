@@ -10,7 +10,6 @@ import { darDeBajaCliente } from "@/comandos/baja-cliente";
 import { borrarLoLeidoEnTransaccion } from "@/comandos/x/borrar-lo-leido";
 import { cambiarCuentaEnTransaccion } from "@/comandos/x/cambiar-cuenta";
 import { tomarFilaDelCliente } from "@/comandos/x/candados";
-import { bloquearConexion } from "@/conexion-x/base-comun";
 import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { crearRegistro } from "@/registro/log";
 import { AGUA } from "../unit/ahora/apoyo";
@@ -207,7 +206,7 @@ describe("cambiar de cuenta y lo demás", () => {
 
   test("la web que ya estaba desconectando termina, y el cambio espera por ella", async () => {
     const r = await cruzar((sostener) => conCliente(CLIENTE_A, USUARIO, async (tx) => {
-      await bloquearConexion(tx, CLIENTE_A);
+      await tx.$executeRaw`SELECT public.vs010_x_candado()`;
       await sostener();
       expect(await tx.$executeRawUnsafe("UPDATE x_autorizacion SET estado = 'por_retirar', motivo = 'pedido'")).toBe(1);
     }, web), () => cambiar());

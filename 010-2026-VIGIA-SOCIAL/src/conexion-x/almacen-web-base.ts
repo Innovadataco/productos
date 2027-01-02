@@ -97,7 +97,7 @@ const guardarIntento = (d: DepsBaseX) => (n: IntentoNuevo) =>
     const ya = await abiertaSinLoVencido(d, tx);
     if (ya) return DICE_LA_ABIERTA[ya.estado] ?? ("comprobando" as const);
     // Repetir «empezar» reemplaza el intento propio. Los canjes ya hechos siguen contando para el tope.
-    await tx.$executeRaw`DELETE FROM x_intento WHERE usuario_id = (SELECT vs010_usuario_actual())`;
+    await tx.$executeRaw`SELECT public.vs010_x_olvidar_intento()`;
     if ((await contarCanjes(d, tx)) >= d.ajustes.canjesPorHora) return "demasiados" as const;
     const ahora = d.ahora();
     const vence = new Date(ahora.getTime() + d.ajustes.intentoMs);
@@ -117,13 +117,12 @@ async function insertarCanje(d: DepsBaseX, tx: Transaccion, id: string): Promise
       ${ahora.toISOString()}::text::timestamptz, 'canjeando', ${vence.toISOString()}::text::timestamptz)`;
 }
 
-/** Un solo uso: el `DELETE … RETURNING` lo gasta aunque después no haya sitio. */
+/** Un solo uso: la función lo borra al darlo, aunque después no haya sitio. */
 const tomarIntento = (d: DepsBaseX) => (h: Huellas, abrirCanje: boolean) =>
   conBloqueo(d, async (tx) => {
     const [i] = await tx.$queryRaw<Array<{ id: string; verificadorSobre: Sobre; llaveVersion: number }>>`
-      DELETE FROM x_intento WHERE state_huella = ${h.state} AND sesion_huella = ${h.sesion}
-        AND vence_en > ${d.ahora().toISOString()}::text::timestamptz
-      RETURNING id::text AS id, verificador_sobre AS "verificadorSobre", llave_version AS "llaveVersion"`;
+      SELECT id::text AS id, verificador_sobre AS "verificadorSobre", llave_version AS "llaveVersion"
+      FROM public.vs010_x_tomar_intento(${h.state}, ${h.sesion}, ${d.ahora().toISOString()}::text::timestamptz)`;
     if (!i) return null;
     if (!abrirCanje) return i;
     if (await abiertaSinLoVencido(d, tx)) return "ocupada" as const;

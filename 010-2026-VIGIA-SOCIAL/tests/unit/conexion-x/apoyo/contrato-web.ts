@@ -32,6 +32,13 @@ function intentoDeUnSoloUso(fabrica: FabricaAlmacenDeConexion) {
     expect(await wa.tomarIntento(huellas(1), true)).toMatchObject({ id: uuid(1) });
   });
 
+  test("otra persona del mismo cliente no lo gasta", async () => {
+    const { wa, web, a } = m();
+    await wa.guardarIntento(intento(1));
+    expect(await web(a.id, a.usuarios[1]).tomarIntento(huellas(1), true)).toBeNull();
+    expect(await wa.tomarIntento(huellas(1), true)).toMatchObject({ id: uuid(1) });
+  });
+
   test("otro cliente no lo ve ni lo gasta", async () => {
     const { wa, web, b } = m();
     await wa.guardarIntento(intento(1));
@@ -67,11 +74,12 @@ function intentoDeUnSoloUso(fabrica: FabricaAlmacenDeConexion) {
   test("dos intentos a la vez: el segundo encuentra ocupado y queda gastado", async () => {
     const { wa, web, a } = m();
     await wa.guardarIntento(intento(1));
-    await web(a.id, a.usuarios[1]).guardarIntento(intento(2));
-    const [uno, dos] = await Promise.all([1, 2].map((n) => wa.tomarIntento(huellas(n), true)));
+    const otra = web(a.id, a.usuarios[1]);
+    await otra.guardarIntento(intento(2));
+    const [uno, dos] = await Promise.all([wa.tomarIntento(huellas(1), true), otra.tomarIntento(huellas(2), true)]);
     expect([uno, dos].filter((t) => t === "ocupada")).toHaveLength(1);
     expect(await m().volcar(m().a.id)).toHaveLength(1);
-    expect(await wa.tomarIntento(huellas(uno === "ocupada" ? 1 : 2), true)).toBeNull();
+    expect(await (uno === "ocupada" ? wa.tomarIntento(huellas(1), true) : otra.tomarIntento(huellas(2), true))).toBeNull();
   });
 }
 

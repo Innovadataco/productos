@@ -47,6 +47,7 @@ function intentos(b: BaseMemoria, clienteId: string, usuarioId: string) {
     const i = [...b.intentos.values()].find(
       (x) =>
         x.clienteId === clienteId &&
+        x.usuarioId === usuarioId &&
         x.huellas.state.equals(h.state) &&
         x.huellas.sesion.equals(h.sesion) &&
         !vencida(x.venceEn, b.ahora()),

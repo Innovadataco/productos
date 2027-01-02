@@ -96,6 +96,21 @@ export const permisosAPublic = (db: Consulta) =>
      ORDER BY 1`,
   );
 
+/**
+ * Quién, además del dueño, puede ejecutar las funciones de PostgreSQL que toman un candado por nombre; «todos» es PUBLIC.
+ * Una firma nueva nace abierta a todos: una versión que la traiga se ve aquí.
+ */
+export const candadosPorNombre = (db: Consulta) =>
+  textos(
+    db,
+    `SELECT coalesce(r.rolname::text, 'todos') || ' ' || p.oid::regprocedure::text AS texto
+     FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+          LEFT JOIN pg_roles r ON r.oid = a.grantee
+     WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname LIKE '%advisory%' AND p.proname NOT LIKE '%unlock%'
+       AND a.grantee <> p.proowner
+     ORDER BY 1`,
+  );
+
 /** Todo lo que la app, el agente y el ingreso pueden hacer en public: tablas, columnas sueltas y funciones. */
 export const permisosDeLosRolesDeServicio = (db: Consulta) =>
   textos(
