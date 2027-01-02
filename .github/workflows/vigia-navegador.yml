@@ -1,0 +1,124 @@
+# ==========================================================================
+# Pruebas de navegador de 010 (VIGÍA SOCIAL), con Playwright.
+#
+#  - Fuera de `vigia-gate` a propósito: no bloquean la fusión, pero un fallo se ve en rojo en el PR y en main.
+#  - Solo corren si cambia 010 o este archivo.
+#  - Sin artefactos (trazas, videos, capturas, informes): el repo es público y podrían llevar el enlace de registro o
+#    la cookie de sesión.
+#  - Por lo mismo, la salida de las pruebas pasa por scripts/ci/tapar-registro.mjs, que tapa enlaces, cookies, claves
+#    de base y códigos largos.
+#  - Las pruebas escriben a un archivo temporal y otro paso lo muestra ya filtrado: por una tubería, Playwright puede
+#    salir antes de vaciarla y se pierde el resumen. El archivo sin filtrar nunca se imprime ni se publica.
+#  - Datos inventados. Permisos de solo lectura, sin secretos ni credenciales persistidas.
+# ==========================================================================
+name: vigia-navegador
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "010-2026-VIGIA-SOCIAL/**"
+      - ".github/workflows/vigia-navegador.yml"
+  pull_request:
+    paths:
+      - "010-2026-VIGIA-SOCIAL/**"
+      - ".github/workflows/vigia-navegador.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vigia-navegador-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  CHECKPOINT_DISABLE: "1"
+  NO_COLOR: "1"
+
+jobs:
+  # Sin base: la web en desarrollo, con la vitrina.
+  navegador-vitrina-010:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # midió 17
+    defaults:
+      run:
+        working-directory: 010-2026-VIGIA-SOCIAL
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: 010-2026-VIGIA-SOCIAL/.nvmrc
+          cache: npm
+          cache-dependency-path: 010-2026-VIGIA-SOCIAL/package-lock.json
+      - name: Instalar dependencias (lockfile)
+        run: npm ci
+      - name: Cliente de Prisma
+        run: npm run db:generate
+      - name: Chromium (la versión del lockfile)
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Pruebas de navegador (vitrina)
+        id: pruebas
+        timeout-minutes: 25 # menos que el trabajo: deja tiempo para mostrar lo que alcanzó a correr
+        env:
+          VIGIA_VITRINA: "1"
+        run: npm run test:e2e > "$RUNNER_TEMP/pruebas-sin-filtrar.txt" 2>&1
+      - name: Resultado de las pruebas (filtrado)
+        if: always() && steps.pruebas.outcome != 'skipped'
+        run: node scripts/ci/tapar-registro.mjs < "$RUNNER_TEMP/pruebas-sin-filtrar.txt"
+
+  # La versión compilada contra un PostgreSQL de pruebas, propio del job.
+  navegador-conectada-010:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # midió 3
+    defaults:
+      run:
+        working-directory: 010-2026-VIGIA-SOCIAL
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: vigia_ci
+          POSTGRES_PASSWORD: vigia_ci # valor de CI, no es un secreto
+          POSTGRES_DB: vigia_test
+        ports:
+          - "127.0.0.1:5440:5432"
+        options: >-
+          --health-cmd "pg_isready -U vigia_ci -d vigia_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: 010-2026-VIGIA-SOCIAL/.nvmrc
+          cache: npm
+          cache-dependency-path: 010-2026-VIGIA-SOCIAL/package-lock.json
+      - name: Instalar dependencias (lockfile)
+        run: npm ci
+      - name: Cliente de Prisma
+        run: npm run db:generate
+      - name: Chromium (la versión del lockfile)
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Preparar la base del recorrido
+        env:
+          VIGIA_URL_RECORRIDO: postgresql://vigia_ci:vigia_ci@127.0.0.1:5440/vigia_entrada_test?schema=public
+        run: |
+          set -euo pipefail
+          DATABASE_URL_TEST="$VIGIA_URL_RECORRIDO" node scripts/integracion.mjs --solo-preparar 2>&1 | node scripts/ci/tapar-registro.mjs
+      - name: Build
+        run: npm run build
+      - name: Pruebas de navegador (recorrido conectado)
+        id: pruebas
+        timeout-minutes: 7 # menos que el trabajo: deja tiempo para mostrar lo que alcanzó a correr
+        env:
+          VIGIA_URL_RECORRIDO: postgresql://vigia_ci:vigia_ci@127.0.0.1:5440/vigia_entrada_test?schema=public
+        run: npm run test:e2e:conectada > "$RUNNER_TEMP/pruebas-sin-filtrar.txt" 2>&1
+      - name: Resultado de las pruebas (filtrado)
+        if: always() && steps.pruebas.outcome != 'skipped'
+        run: node scripts/ci/tapar-registro.mjs < "$RUNNER_TEMP/pruebas-sin-filtrar.txt"
