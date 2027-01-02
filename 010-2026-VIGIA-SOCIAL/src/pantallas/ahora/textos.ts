@@ -26,7 +26,9 @@ export const ERROR_ACTUALIZAR = "No pude actualizar la información.";
 export const LO_ULTIMO = "Esto es lo último que supe.";
 export const SIN_CONEXION = "Sin conexión.";
 export const SIN_CONEXION_SIGO = "Sin conexión. Sigo intentando.";
-export const loUltimo = (hora: string) => `Lo último que supe: ${hora}`;
+const conArticulo = (hora: string) => `${/^0?1:/.test(hora) ? "la" : "las"} ${hora}`;
+/** Provisional: lo confirma la Dirección. */
+export const sinNoticiasDesde = (hora: string) => `Sin noticias desde ${conArticulo(hora)}`;
 export const NOMBRE_DICE = "Lo que dice Vigía";
 export const SALIR = "Salir";
 export const SALIENDO = "Saliendo";
@@ -62,7 +64,7 @@ export const MOTIVO_SIN_ANALIZAR: Readonly<Record<MotivoSinAnalizar, string | nu
 /** «Las 15:21», pero «la 1:05». Una etiqueta que no empieza por la hora, como «ayer, 22:15», va sin artículo. */
 export const respuestaDeLas = (etiqueta: string) => {
   if (!/^\d/.test(etiqueta)) return `Respuesta: ${etiqueta}`;
-  return `Respuesta de ${/^0?1:/.test(etiqueta) ? "la" : "las"} ${etiqueta}`;
+  return `Respuesta de ${conArticulo(etiqueta)}`;
 };
 export const ultimaLectura = (hora: string) => `Última lectura: ${hora}`;
 export const enPausaHasta = (hora: string) => `En pausa hasta: ${hora}`;

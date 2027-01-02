@@ -2,7 +2,7 @@ import "server-only";
 import { registrarAveria } from "@/acceso/averias";
 import { leerCookieDeSesion } from "@/acceso/cookies";
 import type { PedidoDePost } from "@/acceso/pedido";
-import { NO_DISPONIBLE, ORIGEN_NO_PERMITIDO, PEDIDO_INVALIDO, type Rechazado } from "@/acceso/rechazos";
+import { NO_DISPONIBLE, OCUPADO, ORIGEN_NO_PERMITIDO, PEDIDO_INVALIDO, type Rechazado } from "@/acceso/rechazos";
 import { origenPermitido } from "@/acceso/origen";
 import { entornoDeAcceso } from "@/acceso/tramite";
 import { SesionInvalida, SesionSinCliente } from "@/db/con-sesion";
@@ -11,6 +11,7 @@ import { huellaDeToken } from "@/sesion/token";
 import type { DatosAhora, OpcionesAgente } from "@/pantallas/contrato/ahora";
 import { limpiarTexto } from "@/pantallas/ahora/pregunta";
 import type { CargaAhora, CuerpoAhora, CuerpoPregunta, CuerpoSinSesion, RespuestaSugerida } from "./cuerpos";
+import { DemasiadosPedidos } from "./tope";
 
 /**
  * Lo común de las rutas de «Ahora». No importa `acceso/sesion`, que renueva la sesión: la ruta del reloj pasa por aquí y
@@ -53,8 +54,8 @@ export function contestarPregunta(sugerida: RespuestaSugerida): Response {
 }
 
 /**
- * Corre `trabajo` con el token de la cookie. Sin sesión, o con una sin cliente, 401; cualquier otra falla, 503 y queda
- * en el registro sin su mensaje. La cookie no se toca.
+ * Corre `trabajo` con el token de la cookie. Sin sesión, o con una sin cliente, 401; si la persona
+ * pasó su tope de pedidos, 429; cualquier otra falla, 503 y queda en el registro sin su mensaje. La cookie no se toca.
  */
 export async function conToken(cookies: string | null, trabajo: (token: string) => Promise<Response>): Promise<Response> {
   const sinSesion = () => contestar(401, { estado: "sin_sesion" } satisfies CuerpoSinSesion);
@@ -65,6 +66,7 @@ export async function conToken(cookies: string | null, trabajo: (token: string) 
     return await trabajo(token);
   } catch (error) {
     if (error instanceof SesionInvalida || error instanceof SesionSinCliente) return sinSesion();
+    if (error instanceof DemasiadosPedidos) return rechazar(OCUPADO);
     registrarAveria("ahora", motivoMostrable(error));
     return rechazar(NO_DISPONIBLE);
   }

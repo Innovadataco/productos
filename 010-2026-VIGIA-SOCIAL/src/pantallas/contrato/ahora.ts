@@ -144,8 +144,8 @@ export type FalloDeCarga<ConDatos extends boolean> = {
   ? { readonly datos: DatosAhora; readonly respuesta?: RespuestaAhora }
   : {
       readonly datos?: undefined;
-      /** Cuándo se leyó X por última vez, si los datos ya se quitaron por viejos. */
-      readonly ultima?: Momento;
+      /** Desde cuándo no se sabe nada de Vigía: la última vez que contestó, con la hora del equipo. */
+      readonly desde?: Momento;
     });
 
 /** `datos` en `cargando` y en `error` de carga es lo último que se supo: la pantalla lo sigue mostrando. */

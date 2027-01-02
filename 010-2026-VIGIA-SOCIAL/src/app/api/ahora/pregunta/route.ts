@@ -2,6 +2,7 @@
 import { leerPedido } from "@/acceso/pedido";
 import { responderSugerida } from "@/conexion/ahora/lector";
 import { contestarPregunta, conToken, leerOpcion, rechazar } from "@/conexion/ahora/servidor";
+import { conTope } from "@/conexion/ahora/tope";
 import { conSesion } from "@/db/con-sesion";
 
 export async function POST(request: Request): Promise<Response> {
@@ -9,6 +10,8 @@ export async function POST(request: Request): Promise<Response> {
   const opcion = leerOpcion(pedido);
   if ("codigo" in opcion) return rechazar(opcion);
   return conToken(pedido.cookies, async (token) =>
-    contestarPregunta(await conSesion(token, (tx) => responderSugerida(tx, { opcionId: opcion.opcionId, ahora: new Date() }))),
+    contestarPregunta(
+      await conSesion(token, conTope((tx) => responderSugerida(tx, { opcionId: opcion.opcionId, ahora: new Date() }))),
+    ),
   );
 }

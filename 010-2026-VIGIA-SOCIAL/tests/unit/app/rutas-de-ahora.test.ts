@@ -1,9 +1,12 @@
 /** Las dos rutas de «Ahora» con una base falsa: qué puerta usa cada una, qué recibe el lector y qué se responde. */
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CASOS_DEL_CONTRATO, DATOS_CALMA } from "@/app/vitrina/ejemplos.ficticio";
 import * as rutaAhora from "@/app/api/ahora/route";
 import * as rutaPregunta from "@/app/api/ahora/pregunta/route";
+import { abrirAhora } from "@/conexion/ahora/abrir";
 import * as lector from "@/conexion/ahora/lector";
+import { PEDIDOS_POR_MINUTO, VENTANA_MS } from "@/conexion/ahora/tope";
 import { SesionInvalida } from "@/db/con-sesion";
 import * as puerta from "@/db/con-sesion";
 import type { EstadoAhora, RespuestaAhora } from "@/pantallas/contrato/ahora";
@@ -11,9 +14,10 @@ import { nuevoToken } from "@/sesion/token";
 import { capturarRegistro, COOKIE_DE_SESION, ORIGEN, ponerEntorno } from "../../apoyo/recorrido-de-acceso";
 
 const TX = { soy: "la transacción" };
+let usuarioId: string;
 vi.mock("@/db/con-sesion", async (original) => {
   const real = await original<typeof puerta>();
-  const abrir = async (_token: string, fn: (tx: unknown) => unknown) => fn(TX);
+  const abrir = async (_token: string, fn: (tx: unknown, contexto: unknown) => unknown) => fn(TX, { usuarioId });
   return { ...real, conSesion: vi.fn(abrir), conSesionSinRenovar: vi.fn(abrir) };
 });
 
@@ -21,11 +25,14 @@ const AHORA = new Date("2027-01-15T20:20:00Z");
 const carga = { tipo: "datos", datos: DATOS_CALMA } as const;
 const respuesta = (CASOS_DEL_CONTRATO.respuesta as Extract<EstadoAhora, { tipo: "listo" }>).respuesta as RespuestaAhora;
 let token: string;
+let lineas: string[];
 
 beforeEach(() => {
   vi.useFakeTimers({ now: AHORA });
   ponerEntorno();
-  capturarRegistro();
+  lineas = capturarRegistro();
+  // El tope es de todo el proceso: cada prueba trae su persona.
+  usuarioId = randomUUID();
   token = nuevoToken();
   vi.spyOn(lector, "leerAhora").mockResolvedValue(carga);
   vi.spyOn(lector, "responderSugerida").mockResolvedValue({ tipo: "respondida", respuesta, carga });
@@ -101,4 +108,42 @@ test.each<[string, unknown, Record<string, string>, number]>([
 ])("el POST rechaza %s sin llegar a los datos", async (_, cuerpo, cabeceras, codigo) => {
   expect((await preguntar(cuerpo, cabeceras)).status).toBe(codigo);
   expect(lector.responderSugerida).not.toHaveBeenCalled();
+});
+
+describe("tope de pedidos por minuto y usuario", () => {
+  const abrirPagina = () => abrirAhora(cookie().cookie);
+  const leidas = () => vi.mocked(lector.leerAhora).mock.calls.length + vi.mocked(lector.responderSugerida).mock.calls.length;
+  const gastar = async () => {
+    for (let i = 0; i < PEDIDOS_POR_MINUTO; i += 3) {
+      await abrirPagina();
+      await mirar();
+      await preguntar();
+    }
+  };
+
+  test("la página y las dos rutas gastan del mismo; al pasarse no se lee nada", async () => {
+    await gastar();
+    expect(leidas()).toBe(PEDIDOS_POR_MINUTO);
+
+    for (const r of [await mirar(), await preguntar()]) {
+      expect([r.status, await r.json(), r.headers.get("cache-control")]).toEqual([429, { estado: "ocupado" }, "no-store"]);
+    }
+    expect(await abrirPagina()).toEqual({ tipo: "abierta", inicial: null });
+    expect(leidas()).toBe(PEDIDOS_POR_MINUTO);
+    expect(lineas.filter((linea) => linea.includes("avería"))).toEqual([]);
+  });
+
+  test("al minuto vuelve a contestar, y otra persona nunca esperó", async () => {
+    await gastar();
+    const primera = usuarioId;
+    usuarioId = randomUUID();
+    expect((await mirar()).status).toBe(200);
+
+    usuarioId = primera;
+    expect((await mirar()).status).toBe(429);
+    const despues = performance.now() + VENTANA_MS;
+    vi.spyOn(performance, "now").mockReturnValue(despues);
+
+    expect((await mirar()).status).toBe(200);
+  });
 });

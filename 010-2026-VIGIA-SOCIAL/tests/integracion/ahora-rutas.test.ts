@@ -15,6 +15,7 @@ import { INACTIVIDAD_MAXIMA_MIN, sembrarSesion } from "./apoyo/sesiones";
 const CLIENTE = "cccccccc-cccc-cccc-cccc-cccccccccccc";
 const USUARIO = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 const MINUTOS = 31;
+const MINUTO_MS = 60_000;
 
 let arranque: PrismaClient;
 let migrador: PrismaClient;
@@ -39,7 +40,10 @@ beforeEach(async () => {
   await sembrarSesion(migrador, { usuario: USUARIO, cliente: CLIENTE, huella });
   cookie = `${COOKIE_DE_SESION}=${token}`;
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 afterAll(async () => {
   if (arranque) await vaciarBase(arranque);
   await Promise.all([arranque, migrador, app].map((db) => db?.$disconnect()));
@@ -53,10 +57,13 @@ const pasarUnMinuto = () =>
       ultimo_uso = ultimo_uso - interval '1 minute', vence_en = vence_en - interval '1 minute'`),
   ]);
 
+/** El tope de pedidos cuenta con `performance.now`: su minuto pasa junto con el de la base. */
 async function cadaMinuto(pedir: () => Promise<Response>): Promise<number[]> {
   const codigos: number[] = [];
+  const real = performance.now.bind(performance);
   for (let minuto = 1; minuto <= MINUTOS; minuto += 1) {
     await pasarUnMinuto();
+    vi.spyOn(performance, "now").mockImplementation(() => real() + minuto * MINUTO_MS);
     codigos.push((await pedir()).status);
   }
   return codigos;

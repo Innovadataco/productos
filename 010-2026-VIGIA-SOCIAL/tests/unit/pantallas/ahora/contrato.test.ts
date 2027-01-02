@@ -120,7 +120,7 @@ test("las piezas nuevas tienen exactamente sus claves", () => {
     true satisfies Igual<keyof Estado<"listo">, "tipo" | "datos" | "respuesta">,
     true satisfies Igual<keyof Estado<"cargando">, "tipo" | "datos" | "respuesta">,
     true satisfies Igual<keyof FalloDeCarga<true>, "tipo" | "operacion" | "sinConexion" | "datos" | "respuesta">,
-    true satisfies Igual<keyof FalloDeCarga<false>, "tipo" | "operacion" | "sinConexion" | "datos" | "ultima">,
+    true satisfies Igual<keyof FalloDeCarga<false>, "tipo" | "operacion" | "sinConexion" | "datos" | "desde">,
     true satisfies Igual<keyof Estado<"pensando">, "tipo" | "pregunta" | "datos">,
     true satisfies Igual<keyof Fallo<"preguntar">, "tipo" | "operacion" | "pregunta" | "datos">,
     true satisfies Igual<MensajeAgente["nivel"], "calma" | "alerta" | null>,
